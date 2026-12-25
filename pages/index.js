@@ -38,7 +38,7 @@ export default function Home() {
   });
 
   if (signedOut) return <form onSubmit={sign}>
-    <h1>Ask people. See what they say.</h1>
+    <h1>Ask people. See what they say. with From Lagos to Kano, hear what people think</h1>
     <label>Email<input name="email" type="email" required /></label>
     <label>Password<input name="password" type="password" minLength="8" required /></label>
     <label>Authenticator code (only if you turned it on)<input name="code" inputMode="numeric" /></label>
