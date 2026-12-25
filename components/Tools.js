@@ -1,0 +1,20 @@
+import { useEffect, useState } from 'react';
+import { api } from '../lib/api';
+export default function Tools() {
+  const [d, setD] = useState(), [msg, setMsg] = useState('');
+  const load = () => api('tools').then(setD).catch(e => setMsg(e.message));
+  useEffect(() => { load(); }, []);
+  const save = (path, body) => api(path, body, 'PATCH').then(() => { setMsg('Saved'); load(); }).catch(e => setMsg(e.message));
+  if (!d) return <p>{msg || 'Loading…'}</p>;
+  return <section className="section-block"><h2>Projects, reports and logos</h2><p role="status">{msg}</p>
+    {d.surveys.map(s => <form className="card" key={s._id} onSubmit={e => { e.preventDefault(); save('tools/survey/' + s._id, Object.fromEntries(new FormData(e.target))); }}>
+      <h3>{s.title}</h3>
+      <label className="field">Project<input name="project" defaultValue={s.project || ''} /></label>
+      <label className="field">Email client staff a report link<select name="schedule" defaultValue={s.schedule || ''}><option value="">Never</option><option value="daily">Daily</option><option value="weekly">Weekly (Monday)</option><option value="monthly">Monthly (1st)</option></select></label>
+      <button className="btn btn-sm">Save</button>
+    </form>)}
+    {d.companies.map(c => <label className="card" key={c._id}>Logo for {c.name}<input type="file" accept="image/png,image/jpeg" onChange={e => { const r = new FileReader(); r.onload = () => save('tools/company/' + c._id, { logo: r.result }); if (e.target.files[0]) r.readAsDataURL(e.target.files[0]); }} /></label>)}
+    <h2>Audit log (latest 100)</h2>
+    <ul>{d.audit.map(a => <li key={a._id}>{new Date(a.createdAt).toLocaleString()}: {a.user}, {a.action}</li>)}</ul>
+  </section>;
+}

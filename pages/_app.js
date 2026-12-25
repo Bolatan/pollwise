@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { Poppins } from 'next/font/google';
+import Sync from '../components/Sync';
 import SiteHeader from '../components/SiteHeader';
 import SiteFooter from '../components/SiteFooter';
 
@@ -33,6 +34,7 @@ export default function App({ Component, pageProps, signedIn }) {
       <main className={canvas ? 'app-main is-canvas' : 'app-main'}>
         <Component {...pageProps} signedIn={loggedIn} />
       </main>
+      <Sync />
       {!canvas && <SiteFooter signedIn={loggedIn} />}
     </div>
   );

@@ -1,3 +1,4 @@
+import { send } from '../../lib/offline';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
@@ -68,7 +69,7 @@ export default function Survey() {
     if (busy) return;
     setBusy(true);
     try {
-      await api('interview/' + id, { values, who });
+      await send(id, { values, who });
       setDone(true);
     } catch (x) { setQError(x.message); }
     setBusy(false);
@@ -154,6 +155,7 @@ export default function Survey() {
             <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>Print or save as PDF</button>
           </div>
         </header>
+        <p><a href={`/api/export/${id}?format=pptx`}>Download PowerPoint</a></p>
         <Results {...data} />
         {data.rows.some(r => r.who) && <section className="card result-card section-block">
           <h3 className="result-q">Respondents</h3>

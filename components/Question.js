@@ -1,3 +1,4 @@
+import Capture from './Capture';
 import { choices } from '../lib/logic';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -27,6 +28,8 @@ export default function Question({ q, name, value, onChange, autoFocus }) {
     </div>
     {list.length > 0 && <button type="button" className="tf-link" onClick={() => onChange([])}>Start again</button>}
   </div>;
+  else if (['email', 'number'].includes(q.type)) body = <input className="tf-input" type={q.type} aria-label={q.text} autoFocus={autoFocus} value={value ?? ''} onChange={e => onChange(e.target.value)} />;
+  else if (['photo', 'audio'].includes(q.type)) body = <Capture type={q.type} value={value} onChange={onChange} />;
   else if (q.type === 'rating' || q.type === 'nps') body = <div className={`tf-options ${q.type === 'rating' ? 'tf-options-scale' : 'tf-options-nps'}`} role="radiogroup" aria-label={q.text}>
     {choices(q).map(o => <label className={`tf-scale ${value === o ? 'is-checked' : ''}`} key={o}>
       <input type="radio" name={name} checked={value === o} onChange={() => onChange(o)} aria-label={q.type === 'nps' ? `${o} out of 10` : `${o} out of 5`} />

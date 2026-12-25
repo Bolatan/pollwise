@@ -1,3 +1,5 @@
+import rounds, { deck } from '../../lib/rounds';
+import { StoredFile } from '../../lib/db';
 import assign from '../../lib/assign';
 import { isAssigned } from '../../lib/roles';
 import express from 'express';
@@ -22,7 +24,7 @@ const isClosed = s => s.archived || (s.opensAt && s.opensAt > new Date()) || (s.
 
 export const config = { api: { bodyParser: false, externalResolver: true } };
 const app = express();
-app.use(express.json({ limit: '100kb', verify: (req, res, buf) => { req.raw = buf; } }), cookies());
+app.use(express.json({ limit: '4mb', verify: (req, res, buf) => { req.raw = buf; } }), cookies());
 const wrap = fn => (req, res, next) => fn(req, res, next).catch(next);
 app.use(wrap2, limiter);
 let superAdminReady;
@@ -159,6 +161,7 @@ app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
   if (!s) return fail(res, 404, 'Not found');
   await Audit.create({ user: req.user.email, action: 'delete survey', survey: s._id });
   await Answer.deleteMany({ survey: s._id });
+  await StoredFile.deleteMany({ survey: s._id });
   await Invite.deleteMany({ survey: s._id });
   res.json({ ok: true });
 }));
@@ -177,14 +180,19 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!s || !isAssigned(req.user, s)) return fail(res, 404, 'Survey not found');
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
   if (isClosed(s)) return fail(res, 403, 'This survey is closed');
+  const uid = req.body.uid ? String(req.body.uid).slice(0, 64) : undefined;
+  if (uid && await Answer.exists({ uid, survey: s._id })) return res.json({ ok: true });
   const input = Array.isArray(req.body.values) ? req.body.values : [];
   const values = s.questions.map((q, i) => {
     const v = input[i];
     if (q.type === 'matrix') return q.rows.map((_, r) => q.options.includes(v?.[r]) ? v[r] : '');
     if (q.type === 'ranking') { const r = Array.isArray(v) ? [...new Set(v)].filter(x => q.options.includes(x)) : []; return r.length === q.options.length ? r : []; }
     if (q.type === 'multi') return Array.isArray(v) ? [...new Set(v)].filter(x => q.options.includes(x)) : [];
-    if (['single', 'dropdown', 'rating', 'nps'].includes(q.type)) return choices(q).includes(v) ? v : '';
+    if (['single', 'dropdown', 'rating', 'nps', 'yesno'].includes(q.type)) return choices(q).includes(v) ? v : '';
     if (q.type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+    if (q.type === 'number') return v !== '' && v != null && Number.isFinite(Number(v)) ? String(Number(v)) : '';
+    if (q.type === 'email') return /^\S+@\S+\.\S+$/.test(v) ? String(v).slice(0, 200) : '';
+    if (['photo', 'audio'].includes(q.type)) return typeof v === 'string' && v.length < 3e6 && (q.type === 'photo' ? /^data:image\/jpeg;base64,/ : /^data:audio\/[\w.+-]+(;codecs=[\w.,-]+)?;base64,/).test(v) ? v : '';
     return String(v || '').slice(0, 2000);
   });
   const shown = visible(s.questions, values);
@@ -198,7 +206,13 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const open = await Survey.findOneAndUpdate(
     { _id: s._id, $or: [{ limit: null }, { $expr: { $lt: ['$count', '$limit'] } }] }, { $inc: { count: 1 } });
   if (!open) return fail(res, 403, 'This survey is closed');
-  await Answer.create({ survey: s._id, agent: req.uid, values, who });
+  for (const [i, q] of s.questions.entries()) {
+    if (!['photo', 'audio'].includes(q.type) || !values[i]) continue;
+    const comma = values[i].indexOf(',');
+    const file = await StoredFile.create({ survey: s._id, type: values[i].slice(5, values[i].indexOf(';')), data: Buffer.from(values[i].slice(comma + 1), 'base64') });
+    values[i] = file.id;
+  }
+  await Answer.create({ survey: s._id, agent: req.uid, values, who, uid });
   await notify(s, values);
   res.json({ ok: true });
 }));
@@ -206,7 +220,11 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
 const owned = async req => {
   const s = await Survey.findById(req.params.id);
   const role = s && roleOf(s, req.user);
-  return s && role ? { s, role, rows: await Answer.find({ survey: s._id }).sort('createdAt').lean() } : null;
+  if (!s || !role) return null;
+  const rows = await Answer.find({ survey: s._id }).sort('createdAt').lean();
+  // photos and recordings can identify people, so only admins receive them
+  if (!isAdmin(req.user)) rows.forEach(r => s.questions.forEach((q, i) => { if (['photo', 'audio'].includes(q.type)) r.values[i] = ''; }));
+  return { s, role, rows };
 };
 app.get('/api/results/:id', auth, wrap(async (req, res) => {
   const d = await owned(req);
@@ -219,6 +237,7 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
   const table = [['Respondent', ...d.s.questions.map(q => q.text)], ...d.rows.map(r => [r.who || 'Anonymous', ...d.s.questions.map((q, i) =>
     q.type === 'matrix' ? q.rows.map((row, n) => `${row}: ${r.values[i]?.[n] || ''}`).join('; ') : [].concat(r.values[i] ?? '').join('; '))])];
   await Audit.create({ user: req.user.email, action: 'export', survey: d.s._id });
+  if (req.query.format === 'pptx') return res.attachment('report.pptx').send(await deck(d.s, d.rows, req.user));
   if (req.query.format === 'xlsx') {
     const book = new ExcelJS.Workbook();
     book.addWorksheet('Results').addRows(table);
@@ -228,6 +247,7 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
   res.attachment('results.csv').send('\ufeff' + table.map(r => r.map(cell).join(',')).join('\r\n'));
 }));
 team(app, { wrap, auth, fail, staff });
+rounds(app, { wrap, auth, fail, staff });
 assign(app, { wrap, auth, fail, staff });
 extra(app, { wrap, auth, fail, staff });
 billing(app, { wrap, auth, fail, staff });
