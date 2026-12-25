@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/router';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
 import { TEMPLATES } from '../lib/templates';
@@ -12,7 +11,6 @@ const split = text => [...new Set((text || '').split(',').map(o => o.trim()).fil
 const prepare = q => ({ ...q, skipTo: q.skipIf && q.skipTo !== '' ? Number(q.skipTo) : null, options: split(q.options), rows: split(q.rows) });
 
 export default function Home({ signedIn }) {
-  const router = useRouter();
   const [preview, setPreview] = useState(false), [drag, setDrag] = useState(null), [editing, setEditing] = useState(null);
   const [list, setList] = useState(null), [signedOut, setOut] = useState(signedIn === false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [title, setTitle] = useState(''), [qs, setQs] = useState([blank()]);
@@ -30,7 +28,7 @@ export default function Home({ signedIn }) {
     const action = e.nativeEvent.submitter.value;
     setNotice('');
     const d = await api(action, { email: f.get('email'), password: f.get('password'), code: f.get('code') });
-    if (action === 'register') setNotice(d.message); else { await load(); router.replace(router.asPath); }
+    if (action === 'register') setNotice(d.message); else location.assign('/');
   });
   const create = run(async () => {
     if (editing) await api('questions/' + editing, { title, questions: qs.map(prepare) }, 'PUT');
@@ -43,7 +41,7 @@ export default function Home({ signedIn }) {
   if (!list) return <div className="page-loading"><p role="status">{error || 'Loading…'}</p></div>;
 
   const actions = {
-    signOut: run(async () => { await api('logout', {}); setList(null); setOut(true); router.replace(router.asPath); }),
+    signOut: run(async () => { await api('logout', {}); location.assign('/'); }),
     duplicate: s => run(async () => { await api('duplicate/' + s._id, {}); await load(); }),
     edit: s => run(async () => {
       const { survey } = await api('manage/' + s._id);
