@@ -37,8 +37,14 @@ export default function Home() {
     setTitle(''); setQs([blank()]); setCloses(''); setLimit(''); await load();
   });
 
-  if (signedOut) return <form onSubmit={sign}>
-    <h1>Ask people. See what they say. with From Lagos to Kano, hear what people think</h1>
+  if (signedOut) return <div className="landing">
+    <div className="hero">
+      <div>
+        <h1>Ask people. See what they say. with From Lagos to Kano, hear what people think</h1>
+        <p className="lead">Build a survey in minutes, share it by link or QR code, and watch the answers come in.</p>
+      </div>
+      <form onSubmit={sign}>
+    <h2>Get started free</h2>
     <label>Email<input name="email" type="email" required /></label>
     <label>Password<input name="password" type="password" minLength="8" required /></label>
     <label>Authenticator code (only if you turned it on)<input name="code" inputMode="numeric" /></label>
@@ -47,7 +53,18 @@ export default function Home() {
     <p role="status">{notice}</p>
     <Link href="/account">Forgot password?</Link>
     <p><a href="/api/oauth/google">Continue with Google</a> · <a href="/api/oauth/microsoft">Continue with Microsoft</a></p>
-  </form>;
+  </form>
+    </div>
+    <div className="cards">
+      {[['Ask your way', 'Ratings, rankings, matrix, scores and more, with skip logic.'], ['Share anywhere', 'Send a link, show a QR code, email invitations or embed it.'], ['See the answers', 'Live charts, filters, cross-tabs and Excel or CSV downloads.']].map(([t, d]) =>
+        <section key={t}><h3>{t}</h3><p>{d}</p></section>)}
+    </div>
+    <h2>Simple pricing</h2>
+    <div className="cards">
+      <section><h3>Free</h3><p className="price">₦0</p><p>3 surveys, 100 responses each.</p></section>
+      <section><h3>Pro</h3><p className="price">₦5,000</p><p>30 days of unlimited surveys and responses.</p></section>
+    </div>
+  </div>;
   if (!list) return <p>{error || 'Loading…'}</p>;
 
   return <>

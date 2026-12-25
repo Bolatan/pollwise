@@ -24,3 +24,10 @@ a{color:var(--brand);font-weight:600}img{max-width:100%}
 table{border-collapse:collapse}th,td{border:1px solid var(--line);padding:8px 12px}
 .error{color:#d9482b;font-weight:600}
 @media print{header,footer,button,a{display:none}main{margin:0;box-shadow:none}section{break-inside:avoid}}
+main:has(.landing){max-width:1080px}
+.hero,.cards{display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));align-items:center}
+.cards{align-items:stretch}
+.hero h1{font-size:clamp(2.4rem,6vw,3.8rem)}.lead{font-size:1.25rem}
+.hero form{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:8px 24px 20px}
+.hero form h2{border:0;padding:0;margin:.6em 0}
+.price{font-size:2rem;font-weight:800;margin:0}
