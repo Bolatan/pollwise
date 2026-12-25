@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../lib/api';
 import AdminUsers from '../components/AdminUsers';
+import Ops from '../components/Ops';
 import Tools from '../components/Tools';
 import Assignments from '../components/Assignments';
 
@@ -27,6 +28,7 @@ export default function Admin() {
     {staff && <AdminUsers actor={me} />}
     {staff && <Assignments />}
     {staff && <Tools />}
+    {staff && <Ops />}
     <section className="section-block" aria-labelledby="reported-title">
       <div className="section-head">
         <div>

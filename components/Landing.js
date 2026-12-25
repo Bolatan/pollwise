@@ -93,8 +93,8 @@ export default function Landing({ onSubmit, error, notice }) {
           <p className="card-sub">Enter your work email and password. First time here? Open the setup link in your invitation email.</p>
           <form onSubmit={onSubmit} className="auth-form">
             <label className="field">
-              <span className="field-label">Email</span>
-              <input name="email" type="email" required autoComplete="email" />
+              <span className="field-label">Email or username</span>
+              <input name="email" type="text" required autoComplete="username" />
             </label>
             <label className="field">
               <span className="field-label">Password</span>

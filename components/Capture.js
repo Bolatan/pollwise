@@ -10,22 +10,25 @@ export default function Capture({ type, value, onChange }) {
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     onChange(c.toDataURL('image/jpeg', 0.7));
   };
+  const video = type === 'video', live = useRef();
   const audio = async () => {
     if (rec) return recorder.current.stop();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }), parts = [];
-      const r = recorder.current = new MediaRecorder(stream, { audioBitsPerSecond: 16000 });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: video && { width: 480, facingMode: 'environment' } }), parts = [];
+      if (video) { live.current.srcObject = stream; live.current.play(); }
+      const r = recorder.current = new MediaRecorder(stream, { audioBitsPerSecond: 16000, videoBitsPerSecond: 200000 });
       r.ondataavailable = e => parts.push(e.data);
       r.onstop = async () => { clearTimeout(limit); setRec(false); stream.getTracks().forEach(t => t.stop()); onChange(await asData(new Blob(parts, { type: r.mimeType }))); };
-      const limit = setTimeout(() => r.state === 'recording' && r.stop(), 120000);
+      const limit = setTimeout(() => r.state === 'recording' && r.stop(), video ? 45000 : 120000);
       r.start(); setRec(true);
-    } catch { setError('Microphone is not available'); }
+    } catch { setError(video ? 'Camera or microphone is not available' : 'Microphone is not available'); }
   };
   return <div>
     <p className="tf-hint">Ask the respondent’s permission first.</p>
     {type === 'photo' ? <input type="file" accept="image/*" capture="environment" onChange={photo} />
-      : <button type="button" className="btn" onClick={audio}>{rec ? 'Stop recording' : 'Record (up to 2 minutes)'}</button>}
-    {value && (type === 'photo' ? <img src={value} alt="Captured" style={{ maxWidth: 200, display: 'block' }} /> : <audio controls src={value} />)}
+      : <button type="button" className="btn" onClick={audio}>{rec ? 'Stop recording' : video ? 'Record video (up to 45 seconds)' : 'Record (up to 2 minutes)'}</button>}
+    {value && (type === 'photo' ? <img src={value} alt="Captured" style={{ maxWidth: 200, display: 'block' }} /> : video ? <video controls src={value} style={{ maxWidth: 240 }} /> : <audio controls src={value} />)}
+    {video && <video ref={live} muted playsInline style={{ display: rec ? 'block' : 'none', maxWidth: 240 }} />}
     {error && <p role="alert">{error}</p>}
   </div>;
 }

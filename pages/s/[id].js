@@ -1,3 +1,4 @@
+import Insights from '../../components/Insights';
 import { send } from '../../lib/offline';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
@@ -156,6 +157,7 @@ export default function Survey() {
           </div>
         </header>
         <p><a href={`/api/export/${id}?format=pptx`}>Download PowerPoint</a></p>
+        <Insights id={id} {...data} />
         <Results {...data} />
         {data.rows.some(r => r.who) && <section className="card result-card section-block">
           <h3 className="result-q">Respondents</h3>

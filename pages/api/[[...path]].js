@@ -1,4 +1,7 @@
-import rounds, { deck } from '../../lib/rounds';
+import rounds from '../../lib/rounds';
+import { deck } from '../../lib/deck';
+import plus from '../../lib/plus';
+import { ErrorLog } from '../../lib/db';
 import { StoredFile } from '../../lib/db';
 import assign from '../../lib/assign';
 import { isAssigned } from '../../lib/roles';
@@ -93,7 +96,8 @@ app.post('/api/reset', wrap(async (req, res) => {
   res.json({ message: 'Password changed. Sign in with your new password.' });
 }));
 app.post('/api/login', wrap(async (req, res) => {
-  const user = await User.findOne({ email: emailOf(req) });
+  const id = emailOf(req);
+  const user = id ? await User.findOne(id.includes('@') ? { email: id } : { username: id }) : null;
   if (!user || !(await checkPassword(req.body.password, user.hash))) return fail(res, 401, 'Wrong email or password');
   if (user.verified === false) return fail(res, 403, 'This account is not active yet. Use the setup link from your administrator.');
   if (!ROLE_LABELS[user.role]) return fail(res, 403, 'This account has no role assigned. Contact your administrator.');
@@ -192,7 +196,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
     if (q.type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
     if (q.type === 'number') return v !== '' && v != null && Number.isFinite(Number(v)) ? String(Number(v)) : '';
     if (q.type === 'email') return /^\S+@\S+\.\S+$/.test(v) ? String(v).slice(0, 200) : '';
-    if (['photo', 'audio'].includes(q.type)) return typeof v === 'string' && v.length < 3e6 && (q.type === 'photo' ? /^data:image\/jpeg;base64,/ : /^data:audio\/[\w.+-]+(;codecs=[\w.,-]+)?;base64,/).test(v) ? v : '';
+    if (['photo', 'audio', 'video'].includes(q.type)) return typeof v === 'string' && v.length < 3e6 && (q.type === 'photo' ? /^data:image\/jpeg;base64,/ : q.type === 'video' ? /^data:video\/(webm|mp4)(;codecs=[\w.,"-]+)?;base64,/ : /^data:audio\/[\w.+-]+(;codecs=[\w.,-]+)?;base64,/).test(v) ? v : '';
     return String(v || '').slice(0, 2000);
   });
   const shown = visible(s.questions, values);
@@ -207,7 +211,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
     { _id: s._id, $or: [{ limit: null }, { $expr: { $lt: ['$count', '$limit'] } }] }, { $inc: { count: 1 } });
   if (!open) return fail(res, 403, 'This survey is closed');
   for (const [i, q] of s.questions.entries()) {
-    if (!['photo', 'audio'].includes(q.type) || !values[i]) continue;
+    if (!['photo', 'audio', 'video'].includes(q.type) || !values[i]) continue;
     const comma = values[i].indexOf(',');
     const file = await StoredFile.create({ survey: s._id, type: values[i].slice(5, values[i].indexOf(';')), data: Buffer.from(values[i].slice(comma + 1), 'base64') });
     values[i] = file.id;
@@ -223,7 +227,7 @@ const owned = async req => {
   if (!s || !role) return null;
   const rows = await Answer.find({ survey: s._id }).sort('createdAt').lean();
   // photos and recordings can identify people, so only admins receive them
-  if (!isAdmin(req.user)) rows.forEach(r => s.questions.forEach((q, i) => { if (['photo', 'audio'].includes(q.type)) r.values[i] = ''; }));
+  if (!isAdmin(req.user)) rows.forEach(r => s.questions.forEach((q, i) => { if (['photo', 'audio', 'video'].includes(q.type)) r.values[i] = ''; }));
   return { s, role, rows };
 };
 app.get('/api/results/:id', auth, wrap(async (req, res) => {
@@ -234,6 +238,14 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
   const d = await owned(req);
   if (!d) return fail(res, 404, 'Not found');
   if (d.role === 'client') d.rows.forEach(r => { r.who = undefined; });
+  // custom report: chosen questions and date range
+  const day = r => r.createdAt.toISOString().slice(0, 10), { from, to } = req.query;
+  d.rows = d.rows.filter(r => (!from || day(r) >= from) && (!to || day(r) <= to));
+  const picked = String(req.query.q || '').split(',').filter(Boolean).map(Number).filter(n => d.s.questions[n]).sort((x, y) => x - y);
+  if (picked.length) {
+    d.rows.forEach(r => { r.values = picked.map(n => r.values[n]); });
+    d.s.questions = picked.map(n => d.s.questions[n].toObject());
+  }
   const table = [['Respondent', ...d.s.questions.map(q => q.text)], ...d.rows.map(r => [r.who || 'Anonymous', ...d.s.questions.map((q, i) =>
     q.type === 'matrix' ? q.rows.map((row, n) => `${row}: ${r.values[i]?.[n] || ''}`).join('; ') : [].concat(r.values[i] ?? '').join('; '))])];
   await Audit.create({ user: req.user.email, action: 'export', survey: d.s._id });
@@ -248,6 +260,7 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
 }));
 team(app, { wrap, auth, fail, staff });
 rounds(app, { wrap, auth, fail, staff });
+plus(app, { wrap, auth, fail, staff });
 assign(app, { wrap, auth, fail, staff });
 extra(app, { wrap, auth, fail, staff });
 billing(app, { wrap, auth, fail, staff });
@@ -255,5 +268,5 @@ more(app, { wrap, auth, fail, staff });
 final(app, { wrap, auth, fail });
 account(app, { wrap, auth, fail, setSession });
 app.use((req, res) => fail(res, 404, 'Not found'));
-app.use((err, req, res, next) => { console.error(err); err.name === 'CastError' ? fail(res, 404, 'Not found') : fail(res, 500, 'Something went wrong'); });
+app.use((err, req, res, next) => { console.error(err); if (err.name !== 'CastError') ErrorLog.create({ path: req.path, message: String(err.message).slice(0, 300) }).catch(() => {}); err.name === 'CastError' ? fail(res, 404, 'Not found') : fail(res, 500, 'Something went wrong'); });
 export default app;

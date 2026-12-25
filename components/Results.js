@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { choices, TYPES } from '../lib/logic';
 
-const open = t => ['text', 'long', 'date', 'email', 'number', 'photo', 'audio'].includes(t);
+const open = t => ['text', 'long', 'date', 'email', 'number', 'photo', 'audio', 'video'].includes(t);
 const simple = q => !open(q.type) && !['matrix', 'ranking'].includes(q.type);
 const has = (v, k) => [].concat(v).map(String).includes(k);
 
@@ -53,7 +53,7 @@ export default function Results({ survey, rows: everyRow }) {
         const raw = rows.map(r => r.values[i]);
         const all = raw.flat().filter(v => v !== '' && v != null);
         let body;
-        if (open(q.type)) body = all.length ? <ul className="result-answers">{all.map((v, n) => <li key={n}>{['photo', 'audio'].includes(q.type) ? <a href={'/api/files/' + v} target="_blank" rel="noreferrer">Open {q.type} {n + 1}</a> : v}</li>)}</ul> : <p className="result-empty">No answers yet.</p>;
+        if (open(q.type)) body = all.length ? <ul className="result-answers">{all.map((v, n) => <li key={n}>{['photo', 'audio', 'video'].includes(q.type) ? <a href={'/api/files/' + v} target="_blank" rel="noreferrer">Open {q.type} {n + 1}</a> : v}</li>)}</ul> : <p className="result-empty">No answers yet.</p>;
         else if (q.type === 'matrix') body = q.rows.map((row, r) => <div className="result-matrix-row" key={row}><h4>{row}</h4>{q.options.map(o => bar(o, raw.filter(v => v?.[r] === o).length))}</div>);
         else if (q.type === 'ranking') body = <>
           <p className="tf-hint">Average position (1 is best)</p>
