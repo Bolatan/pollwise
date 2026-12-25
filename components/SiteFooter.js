@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import Brand from './Brand';
 
-export default function SiteFooter() {
+export default function SiteFooter({ signedIn }) {
   return <footer className="site-footer">
     <div className="site-footer-inner">
       <div className="footer-brand">
@@ -13,7 +13,7 @@ export default function SiteFooter() {
           <h4>Platform</h4>
           <Link href="/">Overview</Link>
           <Link href="/#how">How a study runs</Link>
-          <Link href="/#signin">Sign in</Link>
+          {!signedIn && <Link href="/#signin">Sign in</Link>}
         </div>
         <div className="footer-col">
           <h4>Account</h4>

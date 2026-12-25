@@ -15,3 +15,7 @@ export const IconArrowLeft = () => <svg {...base}><path d="M19 12H5M11 18l-6-6 6
 export const IconArrowRight = () => <svg {...base}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
 
 export const IconPoll = () => <svg {...base}><path d="M6 19v-5M12 19V6M18 19v-9" /></svg>;
+
+export const IconUser = () => <svg {...base}><circle cx="12" cy="8" r="4" /><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" /></svg>;
+
+export const IconSignOut = () => <svg {...base}><path d="M9.5 4.5h-5v15h5M14 8l4 4-4 4M18 12H9" /></svg>;

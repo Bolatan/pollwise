@@ -1,4 +1,6 @@
 import '../styles/app.css';
+import { useEffect, useState } from 'react';
+import { api } from '../lib/api';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { Poppins } from 'next/font/google';
@@ -10,6 +12,13 @@ const serif = Poppins({ subsets: ['latin'], weight: ['500', '600', '700'], varia
 
 export default function App({ Component, pageProps, signedIn }) {
   const { pathname } = useRouter();
+  // The server only sees the cookie on a full page load, so confirm the session in the browser too.
+  const [initial] = useState(signedIn);
+  const [me, setMe] = useState();
+  useEffect(() => {
+    api('me').then(setMe).catch(e => { if (e.status === 401) setMe(null); });
+  }, [pathname]);
+  const loggedIn = me === undefined ? initial : Boolean(me);
   // Survey links open as a full-screen respondent experience without site chrome.
   const canvas = pathname.startsWith('/s/');
   return (
@@ -20,11 +29,11 @@ export default function App({ Component, pageProps, signedIn }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#10231f" />
       </Head>
-      {!canvas && <SiteHeader signedIn={signedIn} />}
+      {!canvas && <SiteHeader signedIn={loggedIn} me={me} />}
       <main className={canvas ? 'app-main is-canvas' : 'app-main'}>
-        <Component {...pageProps} signedIn={signedIn} />
+        <Component {...pageProps} signedIn={loggedIn} />
       </main>
-      {!canvas && <SiteFooter />}
+      {!canvas && <SiteFooter signedIn={loggedIn} />}
     </div>
   );
 }
