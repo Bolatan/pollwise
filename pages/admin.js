@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../lib/api';
 import AdminUsers from '../components/AdminUsers';
+import Assignments from '../components/Assignments';
 
 export default function Admin() {
   const [list, setList] = useState(null), [me, setMe] = useState(null), [error, setError] = useState('');
@@ -23,6 +24,7 @@ export default function Admin() {
     </header>
     {error && <p className="error" role="alert">{error}</p>}
     {staff && <AdminUsers actor={me} />}
+    {staff && <Assignments />}
     <section className="section-block" aria-labelledby="reported-title">
       <div className="section-head">
         <div>

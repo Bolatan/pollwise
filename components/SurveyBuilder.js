@@ -85,13 +85,6 @@ export default function SurveyBuilder({ builder, clients = [], error, previewQue
       </div>
       <div className="builder-meta">
         <label className="field">
-          <span className="field-label">Conducted on behalf of <span className="field-hint">(corporate client)</span></span>
-          <select value={client} onChange={e => setClient(e.target.value)}>
-            <option value="">No client — internal study</option>
-            {clients.map(c => <option key={c._id} value={c._id}>{c.name ? `${c.name} (${c.email})` : c.email}</option>)}
-          </select>
-        </label>
-        <label className="field">
           <span className="field-label">Closes on <span className="field-hint">(optional)</span></span>
           <input type="datetime-local" value={closesAt} onChange={e => setCloses(e.target.value)} />
         </label>

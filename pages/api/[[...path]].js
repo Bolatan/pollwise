@@ -1,3 +1,5 @@
+import assign from '../../lib/assign';
+import { isAssigned } from '../../lib/roles';
 import express from 'express';
 import cookies from 'cookie-parser';
 import bcrypt from 'bcryptjs';
@@ -118,17 +120,17 @@ app.post('/api/logout', (req, res) => res.clearCookie('token').json({ ok: true }
 app.get('/api/surveys', auth, wrap(async (req, res) => {
   const u = req.user;
   if (isAdmin(u)) {
-    const list = await Survey.find({}).populate('client', 'email name').sort('-createdAt').lean();
+    const list = await Survey.find({}).populate('companies', 'name').sort('-createdAt').lean();
     return res.json(list.map(s => ({
       _id: s._id, title: s.title, archived: Boolean(s.archived), closed: Boolean(isClosed(s)), role: 'owner',
       count: s.count || 0, questions: s.questions.length,
-      client: s.client ? { _id: s.client._id, name: s.client.name || '', email: s.client.email } : null
+      companies: (s.companies || []).map(c => c.name)
     })));
   }
   if (u.role === 'field-agent') {
     const now = new Date();
     const list = await Survey.find({
-      archived: { $ne: true }, suspended: { $ne: true },
+      agents: u._id, archived: { $ne: true }, suspended: { $ne: true },
       $and: [{ $or: [{ opensAt: null }, { opensAt: { $lte: now } }] }, { $or: [{ closesAt: null }, { closesAt: { $gt: now } }] }]
     }).sort('-createdAt').lean();
     return res.json(list.filter(s => !(s.limit && (s.count || 0) >= s.limit)).map(s => ({
@@ -136,7 +138,7 @@ app.get('/api/surveys', auth, wrap(async (req, res) => {
     })));
   }
   if (u.role === 'client') {
-    const list = await Survey.find({ client: u._id, suspended: { $ne: true } }).sort('-createdAt').lean();
+    const list = await Survey.find(u.company ? { companies: u.company, suspended: { $ne: true } } : { _id: null }).sort('-createdAt').lean();
     return res.json(list.map(s => ({
       _id: s._id, title: s.title, archived: Boolean(s.archived), closed: Boolean(isClosed(s)), role: 'client',
       count: s.count || 0, questions: s.questions.length
@@ -165,14 +167,14 @@ app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
 app.get('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
   const s = await Survey.findById(req.params.id);
-  if (!s) return fail(res, 404, 'Survey not found');
+  if (!s || !isAssigned(req.user, s)) return fail(res, 404, 'Survey not found');
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
   res.json({ title: s.title, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email });
 }));
 app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
   const s = await Survey.findById(req.params.id);
-  if (!s) return fail(res, 404, 'Survey not found');
+  if (!s || !isAssigned(req.user, s)) return fail(res, 404, 'Survey not found');
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
   if (isClosed(s)) return fail(res, 403, 'This survey is closed');
   const input = Array.isArray(req.body.values) ? req.body.values : [];
@@ -208,11 +210,12 @@ const owned = async req => {
 };
 app.get('/api/results/:id', auth, wrap(async (req, res) => {
   const d = await owned(req);
-  d ? res.json({ survey: d.s, rows: d.rows, role: d.role }) : fail(res, 404, 'Not found');
+  d ? res.json({ survey: d.role === 'client' ? { title: d.s.title, questions: d.s.questions } : d.s, rows: d.role === 'client' ? d.rows.map(r => ({ _id: r._id, values: r.values, createdAt: r.createdAt })) : d.rows, role: d.role }) : fail(res, 404, 'Not found');
 }));
 app.get('/api/export/:id', auth, wrap(async (req, res) => {
   const d = await owned(req);
   if (!d) return fail(res, 404, 'Not found');
+  if (d.role === 'client') d.rows.forEach(r => { r.who = undefined; });
   const table = [['Respondent', ...d.s.questions.map(q => q.text)], ...d.rows.map(r => [r.who || 'Anonymous', ...d.s.questions.map((q, i) =>
     q.type === 'matrix' ? q.rows.map((row, n) => `${row}: ${r.values[i]?.[n] || ''}`).join('; ') : [].concat(r.values[i] ?? '').join('; '))])];
   await Audit.create({ user: req.user.email, action: 'export', survey: d.s._id });
@@ -225,6 +228,7 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
   res.attachment('results.csv').send('\ufeff' + table.map(r => r.map(cell).join(',')).join('\r\n'));
 }));
 team(app, { wrap, auth, fail, staff });
+assign(app, { wrap, auth, fail, staff });
 extra(app, { wrap, auth, fail, staff });
 billing(app, { wrap, auth, fail, staff });
 more(app, { wrap, auth, fail, staff });

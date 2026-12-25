@@ -4,13 +4,13 @@ import { IconPoll } from './Icons';
 const TONES = ['tone-lilac', 'tone-peach', 'tone-butter', 'tone-mint', 'tone-sky'];
 
 export default function SurveyCard({ survey: s, qr, index, actions }) {
-  const client = s.client;
+  const client = (s.companies || []).join(', ');
   return <article className="survey-card">
     <div className="survey-card-top">
       <span className={`survey-badge ${TONES[index % TONES.length]}`} aria-hidden="true"><IconPoll /></span>
       <div className="survey-card-status">
         {s.archived ? <span className="pill">Archived</span> : s.closed && <span className="pill">Closed</span>}
-        {client && <span className="pill pill-accent">For {client.name || client.email}</span>}
+        {client && <span className="pill pill-accent">For {client}</span>}
       </div>
     </div>
     <h3 className="survey-title">{s.title}</h3>
