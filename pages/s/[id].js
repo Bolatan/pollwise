@@ -24,17 +24,31 @@ const requiredMessage = q => {
   return 'Please fill this in to continue.';
 };
 
+const rememberNext = () => { try { sessionStorage.setItem('pw-next', location.pathname + location.search); } catch {} };
+
+function Gate({ eyebrow, title, note, children }) {
+  return <div className="tf-fallback">
+    <div className="tf-fallback-card tf-gate">
+      <p className="tf-eyebrow">{eyebrow}</p>
+      <h1 className="tf-title">{title}</h1>
+      {note && <p className="tf-note">{note}</p>}
+      <div className="tf-actions">{children}</div>
+    </div>
+  </div>;
+}
+
 export default function Survey() {
-  const { query: { id, results, i: invite }, isReady } = useRouter();
-  const [data, setData] = useState(null), [values, setValues] = useState([]), [error, setError] = useState('');
+  const { query: { id, results }, isReady } = useRouter();
+  const [data, setData] = useState(null), [error, setError] = useState(null), [values, setValues] = useState([]);
   const [qError, setQError] = useState(''), [done, setDone] = useState(false), [who, setWho] = useState('');
   const [phase, setPhase] = useState('intro'), [cur, setCur] = useState(0), [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!isReady) return;
-    setData(null); setError(''); setQError(''); setDone(false); setPhase('intro'); setCur(0);
-    try { setValues(JSON.parse(localStorage.getItem('draft-' + id)) || []); } catch {}
-    const load = () => api(`${results ? 'results' : 'public'}/${id}`).then(setData).catch(e => setError(e.message));
+    setData(null); setError(null); setQError(''); setDone(false); setPhase('intro'); setCur(0); setValues([]); setWho('');
+    const load = () => api(`${results ? 'results' : 'interview'}/${id}`)
+      .then(d => { setData(d); setError(null); })
+      .catch(e => setError({ message: e.message, status: e.status }));
     load();
     if (results) { const t = setInterval(load, 5000); return () => clearInterval(t); }
   }, [isReady, id, results]);
@@ -47,15 +61,14 @@ export default function Survey() {
 
   const set = (i, v) => {
     setQError('');
-    setValues(old => { const next = [...old]; next[i] = v; try { localStorage.setItem('draft-' + id, JSON.stringify(next)); } catch {} return next; });
+    setValues(old => { const next = [...old]; next[i] = v; return next; });
   };
 
   const submit = async () => {
     if (busy) return;
     setBusy(true);
     try {
-      await api('public/' + id, { values, invite, who });
-      try { localStorage.removeItem('draft-' + id); localStorage.setItem('done-' + id, '1'); } catch {}
+      await api('interview/' + id, { values, who });
       setDone(true);
     } catch (x) { setQError(x.message); }
     setBusy(false);
@@ -71,7 +84,7 @@ export default function Survey() {
     beginQuestions();
   };
   const goWho = () => {
-    if (!who.trim()) { setQError('Enter your name or email to continue.'); return; }
+    if (!who.trim()) { setQError('Enter the respondent’s name or email to continue.'); return; }
     beginQuestions();
   };
   const advance = () => {
@@ -90,7 +103,6 @@ export default function Survey() {
     for (let i = cur - 1; i >= 0; i--) if (shown[i]) { prev = i; break; }
     if (prev === -1) setPhase(data.identified ? 'who' : 'intro'); else setCur(prev);
   };
-  const reportAbuse = () => api('report/' + id, {}).then(d => setQError(d.message)).catch(e => setQError(e.message));
 
   useEffect(() => {
     if (!data || results || done) return;
@@ -109,29 +121,47 @@ export default function Survey() {
     return () => document.removeEventListener('keydown', onKey);
   });
 
-  if (!data) return <div className="tf-fallback"><p role="status">{error || 'Loading…'}</p></div>;
+  if (!data) {
+    if (!error) return <div className="tf-fallback"><p role="status">Loading…</p></div>;
+    if (error.status === 401) return <Gate eyebrow="Sign in required"
+      title={results ? 'Sign in to view this report.' : 'Interviews are conducted by field agents and admins.'}
+      note="Sign in with your FieldPulse account to continue. Accounts are created by your administrator.">
+      <Link href="/#signin" className="btn tf-ok" onClick={rememberNext}>Sign in <IconArrowRight /></Link>
+    </Gate>;
+    if (error.status === 403 && /field agents|admins/i.test(error.message)) return <Gate eyebrow="Restricted" title="Only field agents and admins can conduct interviews."
+      note="Your account cannot open this survey as an interviewer. Corporate clients read the studies conducted on their behalf from their reports portal.">
+      <Link href="/" className="btn tf-ok">Go to your workspace <IconArrowRight /></Link>
+    </Gate>;
+    return <Gate eyebrow="FieldPulse" title={error.message || 'This page is unavailable.'}
+      note="If you followed an old link, ask your administrator for an up-to-date one.">
+      <Link href="/" className="btn tf-ok">Back to FieldPulse</Link>
+    </Gate>;
+  }
 
-  if (results) return data.survey ? <>
-    <div className="page">
-      <Link className="back-link" href={`/s/${id}`}>← Back to survey</Link>
-      <header className="page-head">
-        <div>
-          <p className="eyebrow">Results</p>
-          <h1>{data.survey.title}</h1>
-        </div>
-        <div className="page-actions no-print">
-          <a className="btn btn-outline btn-sm" href={`/api/export/${id}`}>Download CSV</a>
-          <a className="btn btn-outline btn-sm" href={`/api/export/${id}?format=xlsx`}>Download Excel</a>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>Print or save as PDF</button>
-        </div>
-      </header>
-      <Results {...data} />
-      {data.rows.some(r => r.who) && <section className="card result-card section-block">
-        <h3 className="result-q">Respondents</h3>
-        <ul className="result-answers">{data.rows.filter(r => r.who).map(r => <li key={r._id}>{r.who}</li>)}</ul>
-      </section>}
-    </div>
-  </> : null;
+  if (results) {
+    const clientView = data.role === 'client';
+    return <>
+      <div className="page">
+        <Link className="back-link" href={clientView ? '/' : `/s/${id}`}>{clientView ? '← Back to your reports' : '← Back to interview'}</Link>
+        <header className="page-head result-page-head">
+          <div>
+            <p className="eyebrow">{clientView ? 'Client report' : 'Results'}</p>
+            <h1>{data.survey.title}</h1>
+          </div>
+          <div className="page-actions no-print">
+            <a className="btn btn-outline btn-sm" href={`/api/export/${id}`}>Download CSV</a>
+            <a className="btn btn-outline btn-sm" href={`/api/export/${id}?format=xlsx`}>Download Excel</a>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>Print or save as PDF</button>
+          </div>
+        </header>
+        <Results {...data} />
+        {data.rows.some(r => r.who) && <section className="card result-card section-block">
+          <h3 className="result-q">Respondents</h3>
+          <ul className="result-answers">{data.rows.filter(r => r.who).map(r => <li key={r._id}>{r.who}</li>)}</ul>
+        </section>}
+      </div>
+    </>;
+  }
 
   const themeStyle = data.color ? { '--brand': data.color } : undefined;
   const themeClass = `tf-page${data.color ? ' is-branded' : ''}`;
@@ -143,28 +173,21 @@ export default function Survey() {
   if (done) return <div className={themeClass} style={themeStyle}>
     <div className="tf-main">
       <div className="tf-stage tf-done">
-        <p className="tf-eyebrow">Submitted</p>
-        <h1 className="tf-title">{data.thanks || 'Thank you. Your response was recorded.'}</h1>
-        <p className="tf-note">Your answers were sent to the survey owner.</p>
+        <p className="tf-eyebrow">Interview recorded</p>
+        <h1 className="tf-title">{data.thanks || 'Thank you. The response was recorded.'}</h1>
+        <p className="tf-note">The answers are saved against your agent account{data.interviewer ? ` (${data.interviewer})` : ''}, ready for the report.</p>
         <div className="tf-actions">
-          <Link href="/" className="btn tf-ok">Make your own survey <IconArrowRight /></Link>
+          <Link href="/" className="btn tf-ok">Back to your workspace <IconArrowRight /></Link>
         </div>
       </div>
     </div>
-    <div className="tf-footer"><span>Powered by Pollwise</span></div>
+    <div className="tf-footer"><span>Powered by <a href="https://opensourcenet.com.ng" target="_blank" rel="noopener noreferrer">techtrends</a></span></div>
   </div>;
 
-  let already = false;
-  try { already = data.once && localStorage.getItem('done-' + id); } catch {}
-  if (already) return <div className="tf-fallback"><div className="tf-fallback-card">
-    <p className="tf-eyebrow">Pollwise</p>
-    <h1 className="tf-title">You have already answered this survey.</h1>
-  </div></div>;
-
-  if (data.closed) return <div className="tf-fallback"><div className="tf-fallback-card">
-    <p className="tf-eyebrow">Pollwise</p>
-    <h1 className="tf-title">This survey is not open for responses.</h1>
-  </div></div>;
+  if (data.closed) return <Gate eyebrow="Field interview" title="This survey is not open for interviews."
+    note="It may have reached its response limit, passed its closing date, or been archived.">
+    <Link href="/" className="btn tf-ok">Back to your workspace <IconArrowRight /></Link>
+  </Gate>;
 
   return <div className={themeClass} style={themeStyle}>
     <div className="tf-topbar">
@@ -174,7 +197,7 @@ export default function Survey() {
       <div className="tf-topbar-inner">
         <Brand />
         <span className="tf-step-count">
-          {phase === 'question' ? `${position} of ${remaining}` : phase === 'who' ? 'About you' : `${remaining} ${remaining === 1 ? 'question' : 'questions'}`}
+          {phase === 'question' ? `${position} of ${remaining}` : phase === 'who' ? 'Respondent' : `${remaining} ${remaining === 1 ? 'question' : 'questions'}`}
         </span>
       </div>
     </div>
@@ -183,25 +206,25 @@ export default function Survey() {
       {phase === 'intro' && <div className="tf-stage tf-intro" key="intro">
         {data.logo && <img className="tf-logo" src={data.logo} alt="Logo" />}
         <div>
-          <p className="tf-eyebrow">Welcome</p>
+          <p className="tf-eyebrow">Field interview</p>
           <h1 className="tf-title">{data.title}</h1>
         </div>
         <p className="tf-note">
-          {data.identified ? 'The survey owner will see your name or email with your answers.' : 'Your name and email are not recorded with your answers.'}
-          {' '}Please avoid sharing sensitive details you do not need to.
+          {data.identified ? 'Ask the respondent for their name or email; it will be stored with their answers. ' : 'Responses are recorded without the respondent’s name. '}
+          Read each question aloud and record the answer as you go.
         </p>
         {qError && <p className="tf-error" role="alert">{qError}</p>}
         <div className="tf-actions">
-          <button type="button" className="btn tf-ok" onClick={start}>Start <IconArrowRight /></button>
+          <button type="button" className="btn tf-ok" onClick={start}>Start interview <IconArrowRight /></button>
           <span className="tf-hint">press <span className="tf-kbd">Enter</span> ↵</span>
         </div>
       </div>}
 
       {phase === 'who' && <form className="tf-stage" key="who" onSubmit={e => e.preventDefault()}>
-        <p className="tf-eyebrow">About you</p>
+        <p className="tf-eyebrow">Respondent</p>
         <fieldset className="tf-question">
-          <legend className="tf-question-text">Your name or email<span className="tf-required" aria-hidden="true">*</span></legend>
-          <input className="tf-input" value={who} onChange={e => { setWho(e.target.value); setQError(''); }} maxLength="200" autoComplete="name" placeholder="Type your answer here…" aria-label="Your name or email" autoFocus />
+          <legend className="tf-question-text">Respondent’s name or email<span className="tf-required" aria-hidden="true">*</span></legend>
+          <input className="tf-input" value={who} onChange={e => { setWho(e.target.value); setQError(''); }} maxLength="200" autoComplete="off" placeholder="Type their name or email…" aria-label="Respondent name or email" autoFocus />
         </fieldset>
         {qError && <p className="tf-error" role="alert">{qError}</p>}
         <div className="tf-actions">
@@ -225,8 +248,8 @@ export default function Survey() {
     </div>
 
     <div className="tf-footer">
-      <button type="button" className="tf-report" onClick={reportAbuse}>Report abuse</button>
-      <span>Powered by Pollwise</span>
+      <span>{data.interviewer ? `Field interview · ${data.interviewer}` : 'Field interview'}</span>
+      <span>Powered by <a href="https://opensourcenet.com.ng" target="_blank" rel="noopener noreferrer">techtrends</a></span>
     </div>
   </div>;
 }

@@ -1,4 +1,4 @@
-/* Pollwise design system — layout and visual language inspired by typeform.com */
+/* FieldPulse design system — layout and visual language inspired by typeform.com */
 
 :root {
   --ink: #2a222b;
@@ -406,6 +406,20 @@ textarea {
   border-top: 1px solid rgba(255, 255, 255, 0.14);
   font-size: 0.875rem;
   color: rgba(255, 255, 255, 0.55);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+
+.footer-bottom a {
+  color: rgba(255, 255, 255, 0.86);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.footer-bottom a:hover {
+  color: #fff;
 }
 
 /* ---------- Announcement + hero ---------- */
@@ -613,7 +627,8 @@ textarea {
   box-shadow: 0 0 0 6px var(--lilac), 0 10px 28px rgba(160, 87, 187, 0.45);
 }
 
-.feature h2 {
+.feature h2,
+.feature h3 {
   font-family: var(--sans);
   font-size: 1.375rem;
   font-weight: 600;
@@ -1908,6 +1923,16 @@ input[type="radio"] {
   font-size: 0.8125rem;
 }
 
+.tf-footer a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.tf-footer a:hover {
+  color: var(--ink);
+}
+
 .tf-report {
   padding: 0;
   border: 0;
@@ -2333,6 +2358,139 @@ input[type="radio"] {
 
 .btn-danger:hover {
   background: #8f1e18;
+}
+
+/* ---------- Roles, accounts and client reports ---------- */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.pill-accent {
+  background: var(--lilac);
+  color: var(--violet-ink);
+  text-transform: none;
+}
+
+.pill-live {
+  background: var(--mint);
+  color: var(--success);
+  text-transform: none;
+}
+
+.pill-role {
+  background: var(--ink);
+  color: #fff;
+}
+
+.survey-meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.plan-heading {
+  font-family: var(--serif);
+  font-size: clamp(1.65rem, 2.6vw, 2.125rem);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+}
+
+.pricing-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.auth-buttons-single {
+  grid-template-columns: 1fr;
+}
+
+.tf-gate {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.tf-gate .tf-title {
+  font-size: clamp(2.125rem, 5vw, 3.375rem);
+}
+
+.tf-gate .tf-note {
+  margin-top: 6px;
+}
+
+.tf-gate .tf-actions {
+  margin-top: 26px;
+}
+
+.account-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.account-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.account-row:last-child {
+  border-bottom: 0;
+}
+
+.account-who {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.account-who strong {
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.account-who .meta {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.account-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-controls select.account-role {
+  width: auto;
+  min-width: 172px;
+  height: 38px;
+  font-size: 0.875rem;
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 /* ---------- Responsive ---------- */

@@ -1,18 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
 
 export default function Security() {
-  const [setup, setSetup] = useState(null), [message, setMessage] = useState('');
+  const [setup, setSetup] = useState(null), [message, setMessage] = useState(''), [me, setMe] = useState(null);
   const run = fn => async e => { e?.preventDefault(); try { await fn(e); } catch (x) { setMessage(x.message); } };
+  useEffect(() => { api('me').then(setMe).catch(() => {}); }, []);
+  const staff = Boolean(me) && (me.isSuperAdmin || me.role === 'admin');
   return <div className="page page-narrow">
-    <Link className="back-link" href="/">← All surveys</Link>
+    <Link className="back-link" href="/">← Back to workspace</Link>
     <header className="page-head">
       <div>
         <p className="eyebrow">Account</p>
-        <h1>Security and API</h1>
-        <p className="lead">Protect your account with two-step verification and generate keys for the API.</p>
+        <h1>Security</h1>
+        <p className="lead">Protect your account with two-step verification{staff ? ' and generate keys for the API' : ''}.</p>
       </div>
     </header>
     {message && <p role="status" className="notice">{message}</p>}
@@ -46,7 +48,7 @@ export default function Security() {
         </div>
       </section>
 
-      <section className="card" aria-labelledby="keys-title">
+      {staff && <section className="card" aria-labelledby="keys-title">
         <div className="card-head">
           <div>
             <h2 id="keys-title">API keys</h2>
@@ -54,20 +56,27 @@ export default function Security() {
           </div>
           <button type="button" className="btn btn-sm" onClick={run(async () => setMessage('Copy your key now, it is shown once: ' + (await api('apikey', {})).key))}>Create new API key</button>
         </div>
-      </section>
+      </section>}
 
-      <section className="card card-danger" aria-labelledby="delete-title">
+      {me?.role === 'client' ? <section className="card card-danger" aria-labelledby="delete-title">
         <div className="card-head">
           <div>
             <h2 id="delete-title">Delete account</h2>
-            <p className="card-sub">This permanently deletes your surveys and their responses.</p>
+            <p className="card-sub">This removes your sign-in and ends access to your reports portal.</p>
           </div>
         </div>
         <form onSubmit={run(async e => { await api('me', { email: new FormData(e.target).get('email') }, 'DELETE'); location.assign('/'); })} className="form-stack">
           <label className="field"><span className="field-label">Type your email to confirm</span><input name="email" type="email" required autoComplete="email" /></label>
           <div className="form-row"><button className="btn btn-danger">Delete my account</button></div>
         </form>
-      </section>
+      </section> : me && <section className="card" aria-labelledby="removal-title">
+        <div className="card-head">
+          <div>
+            <h2 id="removal-title">Account removal</h2>
+            <p className="card-sub">Staff and field accounts are removed by the super admin from the accounts console. Contact your administrator if you need to leave the platform.</p>
+          </div>
+        </div>
+      </section>}
     </div>
   </div>;
 }

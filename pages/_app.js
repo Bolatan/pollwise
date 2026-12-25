@@ -15,8 +15,8 @@ export default function App({ Component, pageProps, signedIn }) {
   return (
     <div className={`${sans.variable} ${serif.variable} app-root`}>
       <Head>
-        <title>Pollwise — Ask people. See what they say.</title>
-        <meta name="description" content="Build conversational surveys, share a link or QR code, and watch results come in live — with skip logic, ten answer types, exports and shareable reports." />
+        <title>FieldPulse — Field interviews, reported to clients</title>
+        <meta name="description" content="FieldPulse runs field research end to end: admins design surveys, field agents conduct interviews, and corporate clients sign in to view and export reports conducted on their behalf." />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#2a222b" />
       </Head>
