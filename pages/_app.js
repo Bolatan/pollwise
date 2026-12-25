@@ -1,12 +1,12 @@
 import '../styles/app.css';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
-import { Inter, Instrument_Serif } from 'next/font/google';
+import { Poppins } from 'next/font/google';
 import SiteHeader from '../components/SiteHeader';
 import SiteFooter from '../components/SiteFooter';
 
-const sans = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
-const serif = Instrument_Serif({ subsets: ['latin'], weight: '400', variable: '--font-serif', display: 'swap' });
+const sans = Poppins({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-sans', display: 'swap' });
+const serif = Poppins({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-serif', display: 'swap' });
 
 export default function App({ Component, pageProps, signedIn }) {
   const { pathname } = useRouter();
@@ -18,7 +18,7 @@ export default function App({ Component, pageProps, signedIn }) {
         <title>FieldPulse — Field interviews, reported to clients</title>
         <meta name="description" content="FieldPulse runs field research end to end: admins design surveys, field agents conduct interviews, and corporate clients sign in to view and export reports conducted on their behalf." />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="theme-color" content="#2a222b" />
+        <meta name="theme-color" content="#10231f" />
       </Head>
       {!canvas && <SiteHeader signedIn={signedIn} />}
       <main className={canvas ? 'app-main is-canvas' : 'app-main'}>
