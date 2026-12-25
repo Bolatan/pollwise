@@ -1,0 +1,107 @@
+import { TEMPLATES } from '../lib/templates';
+import { TYPES, hasOptions, canSkip } from '../lib/logic';
+import Preview from './Preview';
+import { IconGrip } from './Icons';
+
+export default function SurveyBuilder({ builder, error, previewQuestions }) {
+  const { editing, title, setTitle, qs, preview, setPreview, setDrag, drop, move, edit, create,
+    onAdd, onRemove, onChangeType, onTemplate, onCancel, closesAt, setCloses, limit, setLimit } = builder;
+  return <section className="builder" id="builder" aria-labelledby="builder-title">
+    <div className="section-head">
+      <div>
+        <p className="eyebrow">{editing ? 'Editing' : 'Create'}</p>
+        <h2 id="builder-title">{editing ? 'Edit survey' : 'New survey'}</h2>
+      </div>
+      {editing && <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>Cancel editing</button>}
+    </div>
+    <form onSubmit={create} className="builder-form">
+      <div className="builder-top">
+        <label className="field">
+          <span className="field-label">Start from a template</span>
+          <select value="" onChange={e => { if (e.target.value) onTemplate(e.target.value); }}>
+            <option value="" disabled>Choose a template</option>
+            {Object.keys(TEMPLATES).map(t => <option key={t}>{t}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span className="field-label">Survey title</span>
+          <input value={title} onChange={e => setTitle(e.target.value)} required placeholder="e.g. Event feedback" />
+        </label>
+      </div>
+      <div className="q-list">
+        {qs.map((q, i) => <article key={i} className="q-editor" onDragOver={e => e.preventDefault()} onDrop={() => drop(i)}>
+          <div className="q-editor-head">
+            <div className="q-drag" draggable onDragStart={e => { e.dataTransfer.setData('text/plain', String(i)); setDrag(i); }} title="Drag to reorder">
+              <IconGrip /><span>Question {i + 1}</span>
+            </div>
+            <div className="q-editor-tools">
+              {i > 0 && <button type="button" className="btn btn-ghost btn-xs" onClick={() => move(i)}>Move up</button>}
+              {i < qs.length - 1 && <button type="button" className="btn btn-ghost btn-xs" onClick={() => move(i + 1)}>Move down</button>}
+              {qs.length > 1 && <button type="button" className="btn btn-ghost btn-xs btn-danger-text" onClick={() => onRemove(i)}>Remove</button>}
+            </div>
+          </div>
+          <label className="field">
+            <span className="field-label">Question</span>
+            <input value={q.text} onChange={e => edit(i, 'text', e.target.value)} required placeholder="What do you want to ask?" />
+          </label>
+          <div className="field-grid">
+            <label className="field">
+              <span className="field-label">Answer type</span>
+              <select value={q.type} onChange={e => onChangeType(i, e.target.value)}>
+                {Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            {hasOptions(q.type) && <label className="field">
+              <span className="field-label">Options <span className="field-hint">separated by commas</span></span>
+              <input value={q.options} onChange={e => edit(i, 'options', e.target.value)} required placeholder="Yes, No, Not sure" />
+            </label>}
+            {q.type === 'matrix' && <label className="field">
+              <span className="field-label">Statements <span className="field-hint">the options above are the scale</span></span>
+              <input value={q.rows || ''} onChange={e => edit(i, 'rows', e.target.value)} required placeholder="Speed, Support, Value" />
+            </label>}
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={q.required} onChange={e => edit(i, 'required', e.target.checked)} />
+            <span>Required</span>
+          </label>
+          {canSkip(q.type) && i < qs.length - 1 && <div className="skip-box">
+            <p className="field-label">Skip logic</p>
+            <div className="field-grid">
+              <label className="field">
+                <span className="field-hint">If the answer is exactly</span>
+                <input value={q.skipIf} onChange={e => edit(i, 'skipIf', e.target.value)} />
+              </label>
+              <label className="field">
+                <span className="field-hint">Then go to</span>
+                <select value={q.skipTo} onChange={e => edit(i, 'skipTo', e.target.value)}>
+                  <option value="">Next question</option>
+                  {qs.map((_, n) => n > i + 1 && <option key={n} value={n + 1}>Question {n + 1}</option>)}
+                  <option value="0">End of survey</option>
+                </select>
+              </label>
+            </div>
+          </div>}
+        </article>)}
+      </div>
+      <div className="builder-meta">
+        <label className="field">
+          <span className="field-label">Closes on <span className="field-hint">(optional)</span></span>
+          <input type="datetime-local" value={closesAt} onChange={e => setCloses(e.target.value)} />
+        </label>
+        <label className="field">
+          <span className="field-label">Response limit <span className="field-hint">(optional)</span></span>
+          <input type="number" min="1" value={limit} onChange={e => setLimit(e.target.value)} />
+        </label>
+      </div>
+      {preview && <Preview title={title} questions={previewQuestions} />}
+      <div className="builder-actions">
+        <div className="builder-actions-left">
+          <button type="button" className="btn btn-outline" onClick={onAdd}>Add question</button>
+          <button type="button" className="btn btn-outline" aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? 'Hide preview' : 'Preview'}</button>
+        </div>
+        <button className="btn">{editing ? 'Save changes' : 'Publish survey'}</button>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+    </form>
+  </section>;
+}
