@@ -18,7 +18,7 @@ const isClosed = s => s.archived || (s.opensAt && s.opensAt > new Date()) || (s.
 export const config = { api: { bodyParser: false, externalResolver: true } };
 const app = express();
 app.use(express.json({ limit: '100kb', verify: (req, res, buf) => { req.raw = buf; } }), cookies());
-const wrap = fn => (req, res, next) => fn(req, res).catch(next);
+const wrap = fn => (req, res, next) => fn(req, res, next).catch(next);
 app.use(wrap2, limiter);
 function wrap2(req, res, next) {
   if (!process.env.JWT_SECRET) return next(new Error('JWT_SECRET missing'));
