@@ -13,6 +13,11 @@ const INCLUDED = [
   'Skip logic, QR codes and shareable results'
 ];
 
+const PLANS = [
+  { name: 'Free', price: '₦0', note: '3 surveys, 100 responses each.' },
+  { name: 'Pro', price: '₦5,000', period: '30 days', note: 'Unlimited surveys and responses.', featured: true }
+];
+
 export default function Landing({ onSubmit, error, notice }) {
   return <>
     <div className="announce">
@@ -54,6 +59,20 @@ export default function Landing({ onSubmit, error, notice }) {
           <h2>{f.title}</h2>
           <p>{f.body}</p>
         </article>)}
+      </div>
+    </section>
+
+    <section className="pricing" aria-labelledby="pricing-title">
+      <div className="pricing-inner">
+        <p className="eyebrow">Plans</p>
+        <h2 id="pricing-title" className="section-title">Simple pricing</h2>
+        <div className="pricing-grid">
+          {PLANS.map(p => <article className={'plan' + (p.featured ? ' is-featured' : '')} key={p.name}>
+            <h3>{p.name}</h3>
+            <p className="plan-price">{p.price}{p.period && <span> / {p.period}</span>}</p>
+            <p className="plan-note">{p.note}</p>
+          </article>)}
+        </div>
       </div>
     </section>
 

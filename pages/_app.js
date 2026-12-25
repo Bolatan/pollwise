@@ -22,7 +22,7 @@ export default function App({ Component, pageProps, signedIn }) {
       </Head>
       {!canvas && <SiteHeader signedIn={signedIn} />}
       <main className={canvas ? 'app-main is-canvas' : 'app-main'}>
-        <Component {...pageProps} />
+        <Component {...pageProps} signedIn={signedIn} />
       </main>
       {!canvas && <SiteFooter />}
     </div>

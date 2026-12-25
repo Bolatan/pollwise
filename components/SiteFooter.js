@@ -22,6 +22,6 @@ export default function SiteFooter() {
         </div>
       </div>
     </div>
-    <p className="footer-bottom">© {new Date().getFullYear()} Pollwise. All rights reserved.</p>
+    <p className="footer-bottom">© {new Date().getFullYear()} Pollwise · Made in Nigeria</p>
   </footer>;
 }

@@ -626,6 +626,94 @@ textarea {
   text-wrap: pretty;
 }
 
+/* ---------- Pricing ---------- */
+
+.pricing {
+  padding: 80px 24px;
+}
+
+.pricing-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.pricing .eyebrow {
+  color: var(--violet-ink);
+  margin-bottom: 12px;
+}
+
+.pricing .section-title {
+  margin-bottom: 28px;
+}
+
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 32px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.plan.is-featured {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+
+.plan h3 {
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.plan.is-featured h3 {
+  color: #ddc6f5;
+}
+
+.plan-price {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--serif);
+  font-size: clamp(2.25rem, 4vw, 3rem);
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.plan-price span {
+  font-family: var(--sans);
+  font-size: 0.9375rem;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.plan.is-featured .plan-price span {
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.plan-note {
+  color: var(--muted);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.plan.is-featured .plan-note {
+  color: rgba(255, 255, 255, 0.8);
+}
+
 /* ---------- Sign-in section ---------- */
 
 .signin-section {
@@ -2260,6 +2348,11 @@ input[type="radio"] {
     max-width: 560px;
   }
 
+  .pricing-grid {
+    grid-template-columns: 1fr;
+    max-width: 560px;
+  }
+
   .signin-grid {
     grid-template-columns: 1fr;
     gap: 40px;
@@ -2302,8 +2395,13 @@ input[type="radio"] {
   }
 
   .features,
+  .pricing,
   .signin-section {
     padding: 56px 16px 64px;
+  }
+
+  .plan {
+    padding: 24px 20px;
   }
 
   .auth-card {
