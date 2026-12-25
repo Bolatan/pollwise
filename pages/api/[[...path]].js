@@ -3,14 +3,17 @@ import cookies from 'cookie-parser';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
+import ExcelJS from 'exceljs';
 import { sendLink } from '../../lib/mail';
 import { connect, User, Survey, Answer, Invite, Audit } from '../../lib/db';
-import billing, { limiter, isPro, FREE } from '../../lib/billing';
+import billing, { limiter } from '../../lib/billing';
 import more from '../../lib/more';
-import ExcelJS from 'exceljs';
 import final, { notify } from '../../lib/final';
 import account, { checkCode } from '../../lib/account';
-import extra, { roleOf } from '../../lib/extra';
+import extra from '../../lib/extra';
+import team, { ensureSuperAdmin, resolveClient } from '../../lib/team';
+import { sha, byToken } from '../../lib/tokens';
+import { roleOf, isAdmin, isSuperAdmin, canInterview, ROLE_LABELS } from '../../lib/roles';
 import { hasOptions, choices, visible } from '../../lib/logic';
 
 const isClosed = s => s.archived || (s.opensAt && s.opensAt > new Date()) || (s.closesAt && s.closesAt <= new Date()) || (s.limit && s.count >= s.limit);
@@ -20,9 +23,12 @@ const app = express();
 app.use(express.json({ limit: '100kb', verify: (req, res, buf) => { req.raw = buf; } }), cookies());
 const wrap = fn => (req, res, next) => fn(req, res, next).catch(next);
 app.use(wrap2, limiter);
+let superAdminReady;
 function wrap2(req, res, next) {
   if (!process.env.JWT_SECRET) return next(new Error('JWT_SECRET missing'));
-  connect().then(() => next(), next);
+  connect()
+    .then(() => (superAdminReady ||= ensureSuperAdmin().catch(e => { superAdminReady = null; throw e; })))
+    .then(() => next(), next);
 }
 const fail = (res, code, error) => res.status(code).json({ error });
 const auth = wrap(async (req, res, next) => {
@@ -32,12 +38,13 @@ const auth = wrap(async (req, res, next) => {
   if (!user || (user.pv || 0) !== t.pv) return fail(res, 401, 'Please sign in');
   req.uid = t.id; req.user = user; next();
 });
+const staff = (req, res, next) => isAdmin(req.user) ? next() : fail(res, 403, 'Admins only');
 const setSession = (res, user) => res.cookie('token', jwt.sign({ id: user.id, pv: user.pv || 0 }, process.env.JWT_SECRET, { expiresIn: '7d' }),
   { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 6048e5 });
 const login = (res, user) => setSession(res, user).json({ ok: true });
 
-const sha = t => crypto.createHash('sha256').update(String(t)).digest('hex');
 const emailOf = req => String(req.body.email || '').trim().toLowerCase();
+const checkPassword = (password, hash) => Boolean(hash) && hash !== '!' && bcrypt.compare(String(password || ''), hash).catch(() => false);
 async function issue(user, kind, hours, subject) {
   const life = hours * 36e5;
   // at most one email a minute per account
@@ -46,30 +53,31 @@ async function issue(user, kind, hours, subject) {
   await sendLink(user.email, subject, `/account?${kind}=${token}`);
   await user.set({ kind, token: sha(token), tokenExp: Date.now() + life }).save();
 }
-const byToken = (token, kind) => User.findOne({ token: sha(token), kind, tokenExp: { $gt: new Date() } });
 const clear = { kind: null, token: null, tokenExp: null };
 const badLink = 'This link is invalid or has expired. Request a new one.';
 
-app.post('/api/register', wrap(async (req, res) => {
-  const email = emailOf(req), password = String(req.body.password || '');
-  if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 8) return fail(res, 400, 'Enter a valid email and a password of 8+ characters');
-  const hash = await bcrypt.hash(password, 12);
-  let user = await User.findOne({ email });
-  if (!user) user = await User.create({ email, hash, verified: false });
-  else if (user.verified === false) await user.set({ hash }).save();
-  if (user.verified === false) await issue(user, 'verify', 24, 'Verify your Pollwise email');
-  res.json({ message: 'Check your email for the next step. If you already have an account, sign in or reset your password.' });
-}));
+// Self sign-up is closed: every account is provisioned by an admin and given a role there.
+app.post('/api/register', (req, res) => fail(res, 403, 'Self sign-up is closed. Accounts are created by your administrator.'));
 app.post('/api/verify', wrap(async (req, res) => {
   const user = await byToken(req.body.token, 'verify');
   if (!user) return fail(res, 400, badLink);
-  if (!(await bcrypt.compare(String(req.body.password || ''), user.hash))) return fail(res, 400, 'Wrong password. You can reset it from the sign-in page.');
+  if (!(await checkPassword(req.body.password, user.hash))) return fail(res, 400, 'Wrong password. You can reset it from the sign-in page.');
   await user.set({ verified: true, ...clear }).save();
   res.json({ message: 'Email verified. You can sign in now.' });
 }));
+app.post('/api/activate', wrap(async (req, res) => {
+  const password = String(req.body.password || '');
+  if (password.length < 8) return fail(res, 400, 'Use 8 or more characters');
+  const user = await byToken(req.body.token, 'invite');
+  if (!user) return fail(res, 400, 'This invitation link is invalid or has expired. Ask your administrator for a new one.');
+  if (!ROLE_LABELS[user.role]) return fail(res, 400, 'This account has not been assigned a role yet.');
+  await user.set({ hash: await bcrypt.hash(password, 12), verified: true, ...clear, pv: (user.pv || 0) + 1 }).save();
+  await Audit.create({ user: user.email, action: 'activate account' });
+  res.json({ message: 'Your password is set. Sign in with your email and new password.' });
+}));
 app.post('/api/forgot', wrap(async (req, res) => {
   const user = await User.findOne({ email: emailOf(req) });
-  if (user) await issue(user, 'reset', 1, 'Reset your Pollwise password').catch(e => console.error(e));
+  if (user) await issue(user, 'reset', 1, 'Reset your FieldPulse password').catch(e => console.error(e));
   res.json({ message: 'If that email has an account, a reset link is on its way.' });
 }));
 app.post('/api/reset', wrap(async (req, res) => {
@@ -82,19 +90,25 @@ app.post('/api/reset', wrap(async (req, res) => {
 }));
 app.post('/api/login', wrap(async (req, res) => {
   const user = await User.findOne({ email: emailOf(req) });
-  if (!user || !(await bcrypt.compare(String(req.body.password || ''), user.hash))) return fail(res, 401, 'Wrong email or password');
-  if (user.verified === false) return fail(res, 403, 'Verify your email first. Select Create account again for a new link.');
+  if (!user || !(await checkPassword(req.body.password, user.hash))) return fail(res, 401, 'Wrong email or password');
+  if (user.verified === false) return fail(res, 403, 'This account is not active yet. Use the setup link from your administrator.');
+  if (!ROLE_LABELS[user.role]) return fail(res, 403, 'This account has no role assigned. Contact your administrator.');
   if (user.mfa && !(await checkCode(user, req.body.code))) return fail(res, 401, 'Enter a current authenticator code');
   await Audit.create({ user: user.email, action: 'sign in' });
   login(res, user);
 }));
 app.get('/api/health', (req, res) => res.json({ ok: true }));
+app.get('/api/me', auth, (req, res) => res.json({
+  id: req.uid, email: req.user.email, name: req.user.name || '', role: req.user.role || null, isSuperAdmin: isSuperAdmin(req.user)
+}));
 app.delete('/api/me', auth, wrap(async (req, res) => {
+  if (isAdmin(req.user) || req.user.role === 'field-agent') return fail(res, 400, 'Staff and field accounts are removed by the super admin from the accounts console.');
   if (String(req.body.email || '').trim().toLowerCase() !== req.user.email) return fail(res, 400, 'Type your account email to confirm');
   const ids = await Survey.find({ owner: req.uid }).distinct('_id');
   await Answer.deleteMany({ survey: { $in: ids } });
   await Invite.deleteMany({ survey: { $in: ids } });
   await Survey.deleteMany({ _id: { $in: ids } });
+  await Survey.updateMany({ client: req.uid }, { $unset: { client: 1 } });
   await Survey.updateMany({ 'members.email': req.user.email }, { $pull: { members: { email: req.user.email } } });
   await req.user.deleteOne();
   res.clearCookie('token').json({ ok: true });
@@ -102,19 +116,44 @@ app.delete('/api/me', auth, wrap(async (req, res) => {
 app.post('/api/logout', (req, res) => res.clearCookie('token').json({ ok: true }));
 
 app.get('/api/surveys', auth, wrap(async (req, res) => {
-  const mine = [{ owner: req.uid }, ...(req.user.verified === true ? [{ 'members.email': req.user.email }] : [])];
-  const list = await Survey.find({ $or: mine }).sort('-createdAt');
-  res.json(list.map(s => ({ _id: s._id, archived: s.archived, title: s.title, role: roleOf(s, req.user) })));
+  const u = req.user;
+  if (isAdmin(u)) {
+    const list = await Survey.find({}).populate('client', 'email name').sort('-createdAt').lean();
+    return res.json(list.map(s => ({
+      _id: s._id, title: s.title, archived: Boolean(s.archived), closed: Boolean(isClosed(s)), role: 'owner',
+      count: s.count || 0, questions: s.questions.length,
+      client: s.client ? { _id: s.client._id, name: s.client.name || '', email: s.client.email } : null
+    })));
+  }
+  if (u.role === 'field-agent') {
+    const now = new Date();
+    const list = await Survey.find({
+      archived: { $ne: true }, suspended: { $ne: true },
+      $and: [{ $or: [{ opensAt: null }, { opensAt: { $lte: now } }] }, { $or: [{ closesAt: null }, { closesAt: { $gt: now } }] }]
+    }).sort('-createdAt').lean();
+    return res.json(list.filter(s => !(s.limit && (s.count || 0) >= s.limit)).map(s => ({
+      _id: s._id, title: s.title, count: s.count || 0, questions: s.questions.length, role: 'agent'
+    })));
+  }
+  if (u.role === 'client') {
+    const list = await Survey.find({ client: u._id, suspended: { $ne: true } }).sort('-createdAt').lean();
+    return res.json(list.map(s => ({
+      _id: s._id, title: s.title, archived: Boolean(s.archived), closed: Boolean(isClosed(s)), role: 'client',
+      count: s.count || 0, questions: s.questions.length
+    })));
+  }
+  fail(res, 403, 'This account has no role assigned. Contact your administrator.');
 }));
-app.post('/api/surveys', auth, wrap(async (req, res) => {
-  const { title, questions, closesAt, limit } = req.body;
+app.post('/api/surveys', auth, staff, wrap(async (req, res) => {
+  const { title, questions, closesAt, limit, client } = req.body;
   if (!title || !Array.isArray(questions) || !questions.length || questions.length > 50) return fail(res, 400, 'Add a title and 1 to 50 questions');
   if (questions.some(q => !q.text || (q.type === 'matrix' && !q.rows?.length) || (hasOptions(q.type) && !(q.options?.length > 1)))) return fail(res, 400, 'Each question needs text; choice questions need 2+ options');
-  if (!isPro(req.user) && await Survey.countDocuments({ owner: req.uid }) >= FREE.surveys) return fail(res, 402, 'The Free plan allows 3 surveys. Upgrade to add more.');
-  res.json(await Survey.create({ owner: req.uid, title, questions, closesAt: closesAt || undefined, limit: limit || undefined }));
+  const resolved = await resolveClient(client);
+  if (resolved.error) return fail(res, 400, resolved.error);
+  res.json(await Survey.create({ owner: req.uid, client: resolved.client, title, questions, closesAt: closesAt || undefined, limit: limit || undefined }));
 }));
-app.delete('/api/surveys/:id', auth, wrap(async (req, res) => {
-  const s = await Survey.findOneAndDelete({ _id: req.params.id, owner: req.uid });
+app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
+  const s = await Survey.findOneAndDelete({ _id: req.params.id });
   if (!s) return fail(res, 404, 'Not found');
   await Audit.create({ user: req.user.email, action: 'delete survey', survey: s._id });
   await Answer.deleteMany({ survey: s._id });
@@ -122,12 +161,16 @@ app.delete('/api/surveys/:id', auth, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-app.get('/api/public/:id', wrap(async (req, res) => {
+// Interviews are conducted only by field agents and platform admins.
+app.get('/api/interview/:id', auth, wrap(async (req, res) => {
+  if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
   const s = await Survey.findById(req.params.id);
-  if (s?.suspended) return fail(res, 403, 'This survey is unavailable');
-  s ? res.json({ title: s.title, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, once: s.once, identified: s.identified, closed: Boolean(isClosed(s)) }) : fail(res, 404, 'Survey not found');
+  if (!s) return fail(res, 404, 'Survey not found');
+  if (s.suspended) return fail(res, 403, 'This survey is unavailable');
+  res.json({ title: s.title, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email });
 }));
-app.post('/api/public/:id', wrap(async (req, res) => {
+app.post('/api/interview/:id', auth, wrap(async (req, res) => {
+  if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
   const s = await Survey.findById(req.params.id);
   if (!s) return fail(res, 404, 'Survey not found');
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
@@ -148,26 +191,24 @@ app.post('/api/public/:id', wrap(async (req, res) => {
     else if (q.required && (values[i] === '' || values[i].length === 0 || (q.type === 'matrix' && values[i].some(x => !x)))) return fail(res, 400, `Please answer: ${q.text}`);
   }
   const who = s.identified ? String(req.body.who || '').trim().slice(0, 200) : undefined;
-  if (s.identified && !who) return fail(res, 400, 'Enter your name or email');
-  if (req.body.invite && !(await Invite.findOneAndUpdate({ token: String(req.body.invite), survey: s._id, responded: false }, { responded: true })))
-    return fail(res, 403, 'This invitation link has already been used');
+  if (s.identified && !who) return fail(res, 400, 'Enter the respondent’s name or email');
   // one atomic update, so simultaneous submissions cannot pass the limit
-  const cap = isPro(await User.findById(s.owner)) ? {} : { count: { $not: { $gte: FREE.responses } } };
   const open = await Survey.findOneAndUpdate(
-    { _id: s._id, ...cap, $or: [{ limit: null }, { $expr: { $lt: ['$count', '$limit'] } }] }, { $inc: { count: 1 } });
+    { _id: s._id, $or: [{ limit: null }, { $expr: { $lt: ['$count', '$limit'] } }] }, { $inc: { count: 1 } });
   if (!open) return fail(res, 403, 'This survey is closed');
-  await Answer.create({ survey: s._id, values, who });
+  await Answer.create({ survey: s._id, agent: req.uid, values, who });
   await notify(s, values);
   res.json({ ok: true });
 }));
 
 const owned = async req => {
   const s = await Survey.findById(req.params.id);
-  return s && roleOf(s, req.user) && { s, rows: await Answer.find({ survey: s._id }).sort('createdAt').lean() };
+  const role = s && roleOf(s, req.user);
+  return s && role ? { s, role, rows: await Answer.find({ survey: s._id }).sort('createdAt').lean() } : null;
 };
 app.get('/api/results/:id', auth, wrap(async (req, res) => {
   const d = await owned(req);
-  d ? res.json({ survey: d.s, rows: d.rows }) : fail(res, 404, 'Not found');
+  d ? res.json({ survey: d.s, rows: d.rows, role: d.role }) : fail(res, 404, 'Not found');
 }));
 app.get('/api/export/:id', auth, wrap(async (req, res) => {
   const d = await owned(req);
@@ -183,9 +224,10 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
   const cell = t => { if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
   res.attachment('results.csv').send('\ufeff' + table.map(r => r.map(cell).join(',')).join('\r\n'));
 }));
-extra(app, { wrap, auth, fail });
-billing(app, { wrap, auth, fail });
-more(app, { wrap, auth, fail });
+team(app, { wrap, auth, fail, staff });
+extra(app, { wrap, auth, fail, staff });
+billing(app, { wrap, auth, fail, staff });
+more(app, { wrap, auth, fail, staff });
 final(app, { wrap, auth, fail });
 account(app, { wrap, auth, fail, setSession });
 app.use((req, res) => fail(res, 404, 'Not found'));

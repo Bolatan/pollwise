@@ -6,22 +6,25 @@ export default function SiteFooter() {
     <div className="site-footer-inner">
       <div className="footer-brand">
         <Brand />
-        <p className="footer-tagline">Ask people. See what they say. Conversational surveys from Lagos to Kano, and everywhere in between.</p>
+        <p className="footer-tagline">Field interviews, run end to end. Admins design each study, field agents conduct the interviews, and corporate clients read the results.</p>
       </div>
       <div className="footer-cols">
         <div className="footer-col">
-          <h4>Product</h4>
-          <Link href="/">Surveys</Link>
-          <Link href="/billing">Plan &amp; billing</Link>
-          <Link href="/security">Security &amp; API</Link>
+          <h4>Platform</h4>
+          <Link href="/">Overview</Link>
+          <Link href="/#how">How a study runs</Link>
+          <Link href="/#signin">Sign in</Link>
         </div>
         <div className="footer-col">
           <h4>Account</h4>
-          <Link href="/">Sign in</Link>
           <Link href="/account">Reset password</Link>
+          <Link href="/security">Account security</Link>
         </div>
       </div>
     </div>
-    <p className="footer-bottom">© {new Date().getFullYear()} Pollwise · Made in Nigeria</p>
+    <div className="footer-bottom">
+      <p>© {new Date().getFullYear()} FieldPulse · Accounts are provisioned by platform admins</p>
+      <p>Powered by <a href="https://opensourcenet.com.ng" target="_blank" rel="noopener noreferrer">techtrends</a></p>
+    </div>
   </footer>;
 }

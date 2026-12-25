@@ -1,12 +1,12 @@
 import '../styles/app.css';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
-import { Inter, Instrument_Serif } from 'next/font/google';
+import { Poppins } from 'next/font/google';
 import SiteHeader from '../components/SiteHeader';
 import SiteFooter from '../components/SiteFooter';
 
-const sans = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
-const serif = Instrument_Serif({ subsets: ['latin'], weight: '400', variable: '--font-serif', display: 'swap' });
+const sans = Poppins({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-sans', display: 'swap' });
+const serif = Poppins({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-serif', display: 'swap' });
 
 export default function App({ Component, pageProps, signedIn }) {
   const { pathname } = useRouter();
@@ -15,10 +15,10 @@ export default function App({ Component, pageProps, signedIn }) {
   return (
     <div className={`${sans.variable} ${serif.variable} app-root`}>
       <Head>
-        <title>Pollwise — Ask people. See what they say.</title>
-        <meta name="description" content="Build conversational surveys, share a link or QR code, and watch results come in live — with skip logic, ten answer types, exports and shareable reports." />
+        <title>FieldPulse — Field interviews, reported to clients</title>
+        <meta name="description" content="FieldPulse runs field research end to end: admins design surveys, field agents conduct interviews, and corporate clients sign in to view and export reports conducted on their behalf." />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="theme-color" content="#2a222b" />
+        <meta name="theme-color" content="#10231f" />
       </Head>
       {!canvas && <SiteHeader signedIn={signedIn} />}
       <main className={canvas ? 'app-main is-canvas' : 'app-main'}>

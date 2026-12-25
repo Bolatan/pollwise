@@ -3,9 +3,9 @@ import { TYPES, hasOptions, canSkip } from '../lib/logic';
 import Preview from './Preview';
 import { IconGrip } from './Icons';
 
-export default function SurveyBuilder({ builder, error, previewQuestions }) {
+export default function SurveyBuilder({ builder, clients = [], error, previewQuestions }) {
   const { editing, title, setTitle, qs, preview, setPreview, setDrag, drop, move, edit, create,
-    onAdd, onRemove, onChangeType, onTemplate, onCancel, closesAt, setCloses, limit, setLimit } = builder;
+    onAdd, onRemove, onChangeType, onTemplate, onCancel, closesAt, setCloses, limit, setLimit, client, setClient } = builder;
   return <section className="builder" id="builder" aria-labelledby="builder-title">
     <div className="section-head">
       <div>
@@ -84,6 +84,13 @@ export default function SurveyBuilder({ builder, error, previewQuestions }) {
         </article>)}
       </div>
       <div className="builder-meta">
+        <label className="field">
+          <span className="field-label">Conducted on behalf of <span className="field-hint">(corporate client)</span></span>
+          <select value={client} onChange={e => setClient(e.target.value)}>
+            <option value="">No client — internal study</option>
+            {clients.map(c => <option key={c._id} value={c._id}>{c.name ? `${c.name} (${c.email})` : c.email}</option>)}
+          </select>
+        </label>
         <label className="field">
           <span className="field-label">Closes on <span className="field-hint">(optional)</span></span>
           <input type="datetime-local" value={closesAt} onChange={e => setCloses(e.target.value)} />
