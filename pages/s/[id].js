@@ -10,6 +10,8 @@ import Question from '../../components/Question';
 import Brand from '../../components/Brand';
 import { IconArrowLeft, IconArrowRight } from '../../components/Icons';
 import { visible } from '../../lib/logic';
+import LocationFields from '../../components/LocationFields';
+import { captureGps, GPS_ERRORS } from '../../lib/gps';
 
 const isAnswered = (q, v) => {
   if (q.type === 'matrix') return q.rows.every((_, r) => v?.[r]);
@@ -46,16 +48,19 @@ export default function Survey() {
   const [qError, setQError] = useState(''), [done, setDone] = useState(false), [who, setWho] = useState('');
   const [phase, setPhase] = useState('intro'), [cur, setCur] = useState(0), [busy, setBusy] = useState(false);
 
-  const [consent,setConsent]=useState(false), [lga,setLga]=useState(''), [queued,setQueued]=useState(false), [gps,setGps]=useState(null);
+  const [consent,setConsent]=useState(false), [location,setLocation]=useState({state:'',lga:'',ward:''}), [queued,setQueued]=useState(false), [gps,setGps]=useState(null);
+  const [gpsConsent,setGpsConsent]=useState(false), [gpsStatus,setGpsStatus]=useState(''), [gpsBusy,setGpsBusy]=useState(false);
+  const gpsAttempt=useRef(0);
   const started=useRef(null),submission=useRef(null);
   useEffect(() => {
     if (!isReady) return;
-    setConsent(false);setLga('');setQueued(false);setGps(null);started.current=null;submission.current=null;setData(null); setError(null); setQError(''); setDone(false); setPhase('intro'); setCur(0); setValues([]); setWho('');
+    gpsAttempt.current++;setConsent(false);setLocation({state:'',lga:'',ward:''});setQueued(false);setGps(null);setGpsConsent(false);setGpsStatus('');setGpsBusy(false);started.current=null;submission.current=null;setData(null); setError(null); setQError(''); setDone(false); setPhase('intro'); setCur(0); setValues([]); setWho('');
     const load = () => api(`${results ? 'results' : 'interview'}/${id}`)
       .then(d => { setData(d); setError(null); })
       .catch(e => setError({ message: e.message, status: e.status }));
     load();
-    if (results) { const t = setInterval(load, 5000); return () => clearInterval(t); }
+    if (results) { const t = setInterval(load, 5000); return () => {clearInterval(t);gpsAttempt.current++;}; }
+    return () => {gpsAttempt.current++;};
   }, [isReady, id, results]);
 
   const questions = data?.questions || [];
@@ -74,7 +79,7 @@ export default function Survey() {
     setBusy(true);
     try {
       submission.current ||= crypto.randomUUID();
-      const result=await send(id, { values, who, interviewerId:data.interviewerId, questionnaireVersion:data.questionnaireVersion, consent, lga, gpsConsent:Boolean(gps),gps, duration:Math.round((Date.now()-(started.current||Date.now()))/1000), uid:submission.current });
+      const result=await send(id, { values, who, interviewerId:data.interviewerId, questionnaireVersion:data.questionnaireVersion, consent, ...location, gpsConsent:gpsConsent&&Boolean(gps),gps:gpsConsent?gps:null, duration:Math.round((Date.now()-(started.current||Date.now()))/1000), uid:submission.current });
       setQueued(result.queued);
       setDone(true);
     } catch (x) { setQError(x.message); }
@@ -85,9 +90,25 @@ export default function Survey() {
     const first = shown.findIndex(Boolean);
     setQError(''); setCur(first === -1 ? 0 : first); setPhase('question');
   };
+  const cancelGps = () => {gpsAttempt.current++;setGpsBusy(false);setGpsStatus('');};
+  const clearGps = () => {cancelGps();setGps(null);};
+  const changeGpsConsent = checked => {setGpsConsent(checked);if(!checked)clearGps();};
+  const changeConsent = checked => {setConsent(checked);if(!checked){setGpsConsent(false);clearGps();}};
+  const getGps = async () => {
+    if (!gpsConsent || (data.consentRequired && !consent) || gpsBusy) return;
+    const attempt=++gpsAttempt.current;
+    const current=()=>gpsAttempt.current===attempt;
+    setGpsBusy(true);setGpsStatus('Finding your location…');setGps(null);
+    const result=await captureGps({navigator:window.navigator,secure:window.isSecureContext,isCurrent:current,onRetry:()=>{if(current())setGpsStatus('Retrying with standard accuracy…');}});
+    if(!current())return;
+    setGpsBusy(false);
+    if(result.gps){setGps(result.gps);setGpsStatus('');}
+    else if(result.error)setGpsStatus(GPS_ERRORS[result.error]);
+  };
   const start = () => {
     setQError('');
     if(data.consentRequired&&!consent){setQError('Confirm respondent consent before starting.');return;}
+    if(gpsBusy)cancelGps(); // GPS is optional; discard late results when starting.
     started.current ||= Date.now();
     if (data.identified) { setPhase('who'); return; }
     beginQuestions();
@@ -227,10 +248,16 @@ export default function Survey() {
         </p>
         {qError && <p className="tf-error" role="alert">{qError}</p>}
         <div className="tf-actions">
-          <label className="field"><span className="field-label">LGA / interview location (optional)</span><input value={lga} onChange={e=>setLga(e.target.value)} maxLength={100}/></label>
-          <div className="form-row"><button type="button" className="btn btn-outline" onClick={()=>{if(gps){setGps(null);return;}if(!navigator.geolocation){setQError("Location unavailable");return;}navigator.geolocation.getCurrentPosition(p=>setGps({lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy}),()=>setQError("Location permission denied or unavailable"),{timeout:10000});}}>{gps?"Remove captured location":"Capture GPS (optional, with consent)"}</button>{gps&&<span>Location captured</span>}</div>
-          {data.consentRequired&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Respondent has given informed consent.</label>}
-          {qError&&<p className="error" role="alert">{qError}</p>}
+          <LocationFields value={location} onChange={setLocation}/>
+          {data.consentRequired&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>changeConsent(e.target.checked)}/> Respondent has given informed consent.</label>}
+          <label className="check"><input type="checkbox" checked={gpsConsent} disabled={data.consentRequired&&!consent} onChange={e=>changeGpsConsent(e.target.checked)}/> Respondent agrees to optional GPS recording.</label>
+          <div className="form-row">
+            {gps?<button type="button" className="btn btn-outline" onClick={clearGps}>Remove captured location</button>:<button type="button" className="btn btn-outline" disabled={!gpsConsent||gpsBusy||(data.consentRequired&&!consent)} onClick={getGps}>Capture GPS</button>}
+            {gpsBusy&&<button type="button" className="btn btn-outline" onClick={cancelGps}>Cancel GPS</button>}
+          </div>
+          {gpsStatus&&<p role="status">{gpsStatus}</p>}
+          {gps&&<p role="status">Location captured · Estimated accuracy ±{Math.round(gps.accuracy)} m{gps.accuracy>100?' (approximate; retry if needed)':''}</p>}
+          <p className="tf-note">GPS is optional. You can use the manual location fields or start the interview without coordinates.</p>
           <button type="button" className="btn tf-ok" onClick={start}>Start interview <IconArrowRight /></button>
           <span className="tf-hint">press <span className="tf-kbd">Enter</span> ↵</span>
         </div>
