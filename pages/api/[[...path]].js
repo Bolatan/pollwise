@@ -1,3 +1,5 @@
+import { interviewLocation } from '../../lib/nigeria-geography';
+import { validGps } from '../../lib/gps';
 import { encryptMedia } from '../../lib/media-crypto';
 import research from '../../lib/research';
 import { approvedFilter, interviewFlags } from '../../lib/research-policy';
@@ -217,6 +219,8 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   }
   const who = s.identified ? String(req.body.who || '').trim().slice(0, 200) : undefined;
   if (s.identified && !who) return fail(res, 400, 'Enter the respondent’s name or email');
+  let location;
+  try { location=interviewLocation(req.body); } catch(e) { return fail(res,400,e.message); }
   // one atomic update, so simultaneous submissions cannot pass the limit
   const open = await Survey.findOneAndUpdate(
     { _id:s._id, archived:{$ne:true}, suspended:{$ne:true}, $and:[{$or:[{opensAt:null},{opensAt:{$lte:new Date()}}]},{$or:[{closesAt:null},{closesAt:{$gt:new Date()}}]},{$or:[{limit:null},{$expr:{$lt:['$count','$limit']}}]},...((s.questionnaireVersion||1)===1?[{$or:[{questionnaireVersion:1},{questionnaireVersion:{$exists:false}}]}]:[{questionnaireVersion:s.questionnaireVersion}])] }, { $inc: { count: 1 } });
@@ -230,8 +234,8 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
     createdFiles.push(file._id); values[i] = file.id;
   }
   const duration=Number(req.body.duration);
-  const gps=req.body.gps, validGps=req.body.gpsConsent===true&&gps&&Number.isFinite(gps.lat)&&Math.abs(gps.lat)<=90&&Number.isFinite(gps.lon)&&Math.abs(gps.lon)<=180&&Number.isFinite(gps.accuracy)&&gps.accuracy>=0;
-  await Answer.create({ ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true, ...(validGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), lga:String(req.body.lga||'').slice(0,100), questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:interviewFlags(duration,values)}:{}) });
+  const gps=req.body.gps, storeGps=req.body.gpsConsent===true&&validGps(gps);
+  await Answer.create({ ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true, ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:interviewFlags(duration,values)}:{}) });
   } catch(e) {
     await Survey.updateOne({_id:s._id},{$inc:{count:-1}});
     await StoredFile.deleteMany({_id:{$in:createdFiles}});
