@@ -1,3 +1,5 @@
+import suite from '../../lib/suite';
+import { workbook } from '../../lib/report';
 import org from '../../lib/org';
 import rounds from '../../lib/rounds';
 import { deck } from '../../lib/deck';
@@ -11,7 +13,6 @@ import cookies from 'cookie-parser';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import ExcelJS from 'exceljs';
 import { sendLink } from '../../lib/mail';
 import { connect, User, Survey, Answer, Invite, Audit } from '../../lib/db';
 import billing, { limiter } from '../../lib/billing';
@@ -197,7 +198,8 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
     if (q.type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
     if (q.type === 'number') return v !== '' && v != null && Number.isFinite(Number(v)) ? String(Number(v)) : '';
     if (q.type === 'email') return /^\S+@\S+\.\S+$/.test(v) ? String(v).slice(0, 200) : '';
-    if (['photo', 'audio', 'video'].includes(q.type)) return typeof v === 'string' && v.length < 3e6 && (q.type === 'photo' ? /^data:image\/jpeg;base64,/ : q.type === 'video' ? /^data:video\/(webm|mp4)(;codecs=[\w.,"-]+)?;base64,/ : /^data:audio\/[\w.+-]+(;codecs=[\w.,-]+)?;base64,/).test(v) ? v : '';
+    if (q.type === 'file') return typeof v === 'string' && v.length < 2.8e6 && /^data:(application\/(pdf|msword|vnd\.[\w.-]+)|text\/(csv|plain)|image\/(png|jpeg));base64,/.test(v) ? v : '';
+    if (['photo', 'audio', 'video', 'file'].includes(q.type)) return typeof v === 'string' && v.length < 3e6 && (q.type === 'photo' ? /^data:image\/jpeg;base64,/ : q.type === 'video' ? /^data:video\/(webm|mp4)(;codecs=[\w.,"-]+)?;base64,/ : /^data:audio\/[\w.+-]+(;codecs=[\w.,-]+)?;base64,/).test(v) ? v : '';
     return String(v || '').slice(0, 2000);
   });
   const shown = visible(s.questions, values);
@@ -212,7 +214,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
     { _id: s._id, $or: [{ limit: null }, { $expr: { $lt: ['$count', '$limit'] } }] }, { $inc: { count: 1 } });
   if (!open) return fail(res, 403, 'This survey is closed');
   for (const [i, q] of s.questions.entries()) {
-    if (!['photo', 'audio', 'video'].includes(q.type) || !values[i]) continue;
+    if (!['photo', 'audio', 'video', 'file'].includes(q.type) || !values[i]) continue;
     const comma = values[i].indexOf(',');
     const file = await StoredFile.create({ survey: s._id, type: values[i].slice(5, values[i].indexOf(';')), data: Buffer.from(values[i].slice(comma + 1), 'base64') });
     values[i] = file.id;
@@ -228,7 +230,7 @@ const owned = async req => {
   if (!s || !role) return null;
   const rows = await Answer.find({ survey: s._id }).sort('createdAt').lean();
   // photos and recordings can identify people, so only admins receive them
-  if (!isAdmin(req.user)) rows.forEach(r => s.questions.forEach((q, i) => { if (['photo', 'audio', 'video'].includes(q.type)) r.values[i] = ''; }));
+  if (!isAdmin(req.user)) rows.forEach(r => s.questions.forEach((q, i) => { if (['photo', 'audio', 'video', 'file'].includes(q.type)) r.values[i] = ''; }));
   return { s, role, rows };
 };
 app.get('/api/results/:id', auth, wrap(async (req, res) => {
@@ -252,14 +254,13 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
   await Audit.create({ user: req.user.email, action: 'export', survey: d.s._id });
   if (req.query.format === 'pptx') return res.attachment('report.pptx').send(await deck(d.s, d.rows, req.user));
   if (req.query.format === 'xlsx') {
-    const book = new ExcelJS.Workbook();
-    book.addWorksheet('Results').addRows(table);
-    return res.attachment('results.xlsx').send(Buffer.from(await book.xlsx.writeBuffer()));
+    return res.attachment('results.xlsx').send(await workbook(table, req.user.company || d.s.companies?.[0]));
   }
   const cell = t => { if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
   res.attachment('results.csv').send('\ufeff' + table.map(r => r.map(cell).join(',')).join('\r\n'));
 }));
 org(app, { wrap, auth, staff });
+suite(app, { wrap, auth, staff });
 team(app, { wrap, auth, fail, staff });
 rounds(app, { wrap, auth, fail, staff });
 plus(app, { wrap, auth, fail, staff });

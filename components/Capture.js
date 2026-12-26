@@ -23,6 +23,13 @@ export default function Capture({ type, value, onChange }) {
       r.start(); setRec(true);
     } catch { setError(video ? 'Camera or microphone is not available' : 'Microphone is not available'); }
   };
+  const attach = async e => {
+    const file = e.target.files[0]; setError('');
+    if (!file) return;
+    if (file.size > 2e6) return setError('The file must be under 2 MB');
+    onChange(await asData(file));
+  };
+  if (type === 'file') return <div><input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,image/png,image/jpeg" onChange={attach} />{value && <p>File attached</p>}{error && <p role="alert">{error}</p>}</div>;
   return <div>
     <p className="tf-hint">Ask the respondent’s permission first.</p>
     {type === 'photo' ? <input type="file" accept="image/*" capture="environment" onChange={photo} />

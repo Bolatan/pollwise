@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import AdminUsers from '../components/AdminUsers';
 import Ops from '../components/Ops';
 import Tools from '../components/Tools';
+import Extras from '../components/Extras';
 import Companies from '../components/Companies';
 import Assignments from '../components/Assignments';
 
@@ -27,11 +28,13 @@ export default function Admin() {
     </header>
     {error && <p className="error" role="alert">{error}</p>}
     {staff && <nav aria-label="Sections" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-      {['Users', 'Companies', 'Teams', 'Assignments', 'Reports', 'System', 'Moderation'].map(t => <button type="button" key={t} aria-current={tab === t ? 'page' : undefined} className={tab === t ? 'btn btn-sm' : 'btn btn-outline btn-sm'} onClick={() => setTab(t)}>{t}</button>)}
+      {['Users', 'Companies', 'Teams', 'Assignments', 'Projects', 'Reports', 'Settings', 'System', 'Moderation'].map(t => <button type="button" key={t} aria-current={tab === t ? 'page' : undefined} className={tab === t ? 'btn btn-sm' : 'btn btn-outline btn-sm'} onClick={() => setTab(t)}>{t}</button>)}
     </nav>}
     {staff && tab === 'Users' && <><AdminUsers actor={me} /><Ops show="usernames" /></>}
     {staff && tab === 'Companies' && <Companies />}
-    {staff && tab === 'Teams' && <Ops show="teams" />}
+    {staff && tab === 'Teams' && <><Ops show="teams" /><Extras show="invite" /></>}
+    {staff && tab === 'Projects' && <Extras show="projects" />}
+    {staff && tab === 'Settings' && <Extras show="site" />}
     {staff && tab === 'Assignments' && <Assignments />}
     {staff && tab === 'Reports' && <><Tools show="reports" /><Ops show="logo" /></>}
     {staff && tab === 'System' && <><Ops show="system" /><Tools show="audit" /></>}

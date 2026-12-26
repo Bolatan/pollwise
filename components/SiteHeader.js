@@ -19,7 +19,7 @@ export default function SiteHeader({ signedIn, me }) {
       <div className="header-actions">
         {signedIn ? (
           <>
-            <Link href="/security" className="header-icon" aria-label={who} title={who}><IconUser /></Link>
+            <Link href="/profile" className="header-icon" aria-label={who} title={who}><IconUser /></Link>
             <button type="button" className="header-icon" aria-label="Sign out" title="Sign out" onClick={signOut}><IconSignOut /></button>
           </>
         ) : (
