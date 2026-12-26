@@ -35,7 +35,7 @@ export default function App({ Component, pageProps, signedIn }) {
       <main className={canvas ? 'app-main is-canvas' : 'app-main'}>
         <Component {...pageProps} signedIn={loggedIn} />
       </main>
-      <Sync />
+      <Sync me={me} />
       {!canvas && <SiteFooter signedIn={loggedIn} />}
     </div>
   );
