@@ -11,10 +11,22 @@ Open **Research** in the header. The new workspace uses the existing Next.js Pag
 6. QA-managed interviews enter pending review. QA officers record reasons for approve, reject or return. Duration and missing answers are flags, not proof of fraud. QA pending/rejected/returned rows do not enter client results, CSV, XLSX, presentation exports, shared public reports or scheduled client workbook emails. Legacy rows without a QA status still appear to avoid silently removing historical data. Administrators can inspect all rows.
 7. Analysts see aggregated approved/legacy counts by LGA and agent, answer distributions, NPS and simple cross-tabs (zero-based question indices). Date filters supported. Analytics uses at most 10,000 responses; do not treat larger results as exhaustive. Existing branded reports and daily cron remain.
 8. Finance records expenses, allowances, transport, remuneration and invoice ledger entries with integer kobo amounts. Approve/reject; mark paid only with an external reference. This is not bank transfer execution. Existing Paystack subscription billing is unchanged.
-9. AI questionnaire assistant uses only an explicitly entered objective; human review is mandatory. Never paste respondent or confidential client data into the prompt unless authorised.
+9. Questionnaire assistant uses only an explicitly entered objective; human review is mandatory. Choose AI generation or a manual template without any external AI call. Review and edit the draft, then copy questions into the existing survey builder or question bank. Never paste respondent or confidential client data into the prompt.
 
 ## Configuration
-Required: MONGODB_URI, JWT_SECRET, APP_URL. Existing mail: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM. Existing cron: CRON_SECRET. Existing subscription billing: PAYSTACK_SECRET_KEY, PRO_PRICE_KOBO. Existing optional OAuth: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET. Optional AI: OPENAI_API_KEY, OPENAI_MODEL (default gpt-4o-mini). Optional MongoDB media encryption: MEDIA_ENCRYPTION_KEY (base64 32-byte key, generated and managed securely; never rotate or remove without migrating encrypted files). Unencrypted historic records remain readable, and MongoDB should also have at-rest encryption and TLS enabled. No cloud media storage credentials or Redis URL.
+Required: MONGODB_URI, JWT_SECRET, APP_URL. Existing mail: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM. Existing cron: CRON_SECRET. Existing subscription billing: PAYSTACK_SECRET_KEY, PRO_PRICE_KOBO. Existing optional OAuth: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET. Optional MongoDB media encryption: MEDIA_ENCRYPTION_KEY (base64 32-byte key, generated and managed securely; never rotate or remove without migrating encrypted files). Unencrypted historic records remain readable, and MongoDB should also have at-rest encryption and TLS enabled. No cloud media storage credentials or Redis URL.
+
+### Questionnaire generation (optional)
+
+| Variable | Description |
+| --- | --- |
+| `AI_PROVIDER` | Defaults to `groq`. Set `openai` to explicitly use OpenAI, or `manual` to disable all external AI calls. |
+| `GROQ_API_KEY` | Server-only Groq API key, required for Groq generation. Create at https://console.groq.com/keys. |
+| `GROQ_MODEL` | Optional; defaults to `openai/gpt-oss-20b`. |
+| `OPENAI_API_KEY` | Server-only OpenAI key; required only when `AI_PROVIDER=openai`. |
+| `OPENAI_MODEL` | Optional; defaults to `gpt-4o-mini`. |
+
+Use Groq's free plan within its account-specific quotas. No paid provider is selected automatically, even if an OpenAI key exists. Existing OpenAI deployments must explicitly set `AI_PROVIDER=openai` to retain their previous AI integration. Redeploy after changing environment variables. Missing credentials, an invalid provider, rate limits, incomplete responses or provider failures produce a labelled built-in template; manual mode requires no provider key and does not contact an external AI service. The manual template is generic, not model-generated, and should be adapted to the specific objective. AI outputs and manual templates are drafts only; they are not saved as questionnaire records or published. Provider keys are never exposed to the browser. The existing authenticated design permission remains required for generation. Provider-side quotas and availability vary; do not send respondent data or confidential objectives externally.
 
 ## Known limitations / acceptance work
 - The new workspace is additive rather than a replacement for all legacy pages. Dark mode is a workspace toggle, not a persistent full-app theme. Search filters currently loaded records. Large live data volumes need server pagination.
@@ -25,4 +37,4 @@ Required: MONGODB_URI, JWT_SECRET, APP_URL. Existing mail: SMTP_HOST, SMTP_PORT,
 - Analytics does not yet include heatmaps, weighting, comparative time series, CSAT/CES calculations, sentiment or narrative AI over approved data. Existing client report views preserved rather than replaced with a new full BI portal. No agent ranking by composite quality score yet.
 - Finance is a record/approval ledger, not an automated payroll calculator, receipt upload, invoice PDF or Flutterwave integration. Budget summaries use loaded records (250 latest) and are not accounting balances.
 - Existing cron schedules reports, not a durable job scheduler. SMTP delivery is best effort. Operational roles are agency-wide unless explicitly supervisor/agent-scoped. Full SaaS tenant isolation, individual project staff scoping, granular retention, backup automation, and legal/compliance signoff require further work.
-- Full live MongoDB, SMTP, OpenAI, Paystack, permissions, e2e browser, concurrency, and recovery tests require staging credentials. Review all open gaps before production merge.
+- Full live MongoDB, SMTP, Groq/OpenAI, Paystack, permissions, e2e browser, concurrency, and recovery tests require staging credentials. Review all open gaps before production merge.
