@@ -30,7 +30,7 @@ export default function App({ Component, pageProps, signedIn }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#10231f" />
       </Head>
-      {!canvas && <SiteHeader signedIn={loggedIn} me={me} />}
+      <SiteHeader signedIn={loggedIn} me={me} />
       <main className={canvas ? 'app-main is-canvas' : 'app-main'}>
         <Component {...pageProps} signedIn={loggedIn} />
       </main>

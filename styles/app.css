@@ -2688,3 +2688,6 @@ input[type="radio"] {
 }
 
 .header-icon { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid currentColor; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+
+@media (max-width: 960px) { .site-header .header-nav { display: flex; } }
+@media print { .site-header { display: none; } }
