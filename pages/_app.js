@@ -1,4 +1,5 @@
 import '../styles/app.css';
+import '../styles/lagos.css';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import Head from 'next/head';
@@ -28,7 +29,7 @@ export default function App({ Component, pageProps, signedIn }) {
         <title>FieldPulse — Field interviews, reported to clients</title>
         <meta name="description" content="FieldPulse runs field research end to end: admins design surveys, field agents conduct interviews, and corporate clients sign in to view and export reports conducted on their behalf." />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="theme-color" content="#10231f" />
+        <meta name="theme-color" content="#092f25" />
       </Head>
       <SiteHeader signedIn={loggedIn} me={me} />
       <main className={canvas ? 'app-main is-canvas' : 'app-main'}>
