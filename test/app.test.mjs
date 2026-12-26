@@ -35,7 +35,7 @@ test('corporate clients only reach surveys conducted on their behalf', () => {
   assert.equal(roleOf({ owner: 'a1', client: 'c1', companies: ['company1'], members: [] }, { id: 'a2', role: 'admin', email: 'ops@example.com' }), 'owner');
 });
 
-import { permitted, transition, approvedFilter, interviewFlags, moneyKobo } from '../lib/research-policy.js';
+import { permitted, transition, approvedFilter, interviewFlags, moneyKobo, nigerianStates, normalizeNigerianState, validResearchLocation } from '../lib/research-policy.js';
 test('operational roles are isolated',()=>{
   assert.equal(permitted('finance-officer','qa'),false);
   assert.equal(permitted('qa-officer','qa'),true);
@@ -70,4 +70,25 @@ test('MongoDB media encryption round trips and legacy media is readable',()=>{
     assert.deepEqual(decryptMedia({data:raw}),raw);
     assert.throws(()=>decryptMedia({...encrypted,tag:Buffer.alloc(16).toString('base64')}));
   }finally{if(previous===undefined)delete process.env.MEDIA_ENCRYPTION_KEY;else process.env.MEDIA_ENCRYPTION_KEY=previous;}
+});
+
+
+test('research territory supports all 36 Nigerian states and the FCT',()=>{
+  assert.equal(nigerianStates.length,37);
+  assert.equal(new Set(nigerianStates).size,37);
+  for(const state of ["Abia","Adamawa","Akwa Ibom","Anambra","Bauchi","Bayelsa","Benue","Borno","Cross River","Delta","Ebonyi","Edo","Ekiti","Enugu","Gombe","Imo","Jigawa","Kaduna","Kano","Katsina","Kebbi","Kogi","Kwara","Lagos","Nasarawa","Niger","Ogun","Ondo","Osun","Oyo","Plateau","Rivers","Sokoto","Taraba","Yobe","Zamfara","FCT"]){
+    assert.ok(nigerianStates.includes(state));
+    assert.equal(validResearchLocation({state}),true);
+    assert.equal(normalizeNigerianState(state.toUpperCase()),state);
+  }
+  assert.equal(normalizeNigerianState(' Abuja '),'FCT');
+  assert.equal(normalizeNigerianState('Federal Capital Territory'),'FCT');
+  assert.equal(normalizeNigerianState('Rivers State'),'Rivers');
+  assert.equal(validResearchLocation({state:'Unknown'}),false);
+  assert.equal(validResearchLocation({state:''}),false);
+  assert.equal(validResearchLocation({state:'Lagos',lga:'Ikeja'}),true);
+  assert.equal(validResearchLocation({state:'lagos',lga:'Obio/Akpor'}),false);
+  assert.equal(validResearchLocation({state:'Rivers',lga:'Obio/Akpor'}),true);
+  assert.equal(validResearchLocation({state:'FCT',lga:'AMAC'}),true);
+  assert.equal(validResearchLocation({state:'Kano',lga:42}),false);
 });
