@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
-import { ROLE_LABELS, SUPER_ADMIN_EMAIL } from '../lib/roles';
+import { ROLE_LABELS, SUPER_ADMIN_EMAIL, ASSIGNABLE_ROLES } from '../lib/roles';
 
 export default function AdminUsers({ actor }) {
   const [users, setUsers] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [link, setLink] = useState('');
   const [companies, setCompanies] = useState([]), [newRole, setNewRole] = useState('field-agent');
   useEffect(() => { api('companies').then(setCompanies).catch(e => setError(e.message)); }, []);
-  const roles = actor.isSuperAdmin ? ['admin', 'field-agent', 'client'] : ['field-agent', 'client'];
+  const roles = ASSIGNABLE_ROLES.filter(r => actor.isSuperAdmin || r !== 'admin');
   const load = () => api('admin/users').then(setUsers).catch(e => setError(e.message));
   useEffect(() => { load(); }, []);
 

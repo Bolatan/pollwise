@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
 import { TEMPLATES } from '../lib/templates';
@@ -14,6 +15,7 @@ const split = text => [...new Set((text || '').split(',').map(o => o.trim()).fil
 const prepare = q => ({ ...q, skipTo: q.skipIf && q.skipTo !== '' ? Number(q.skipTo) : null, options: split(q.options), rows: split(q.rows) });
 
 export default function Home({ signedIn }) {
+  const [bank,setBank]=useState([]);
   const [preview, setPreview] = useState(false), [drag, setDrag] = useState(null), [editing, setEditing] = useState(null);
   const [me, setMe] = useState(null), [list, setList] = useState(null), [clients, setClients] = useState([]);
   const [signedOut, setOut] = useState(signedIn === false), [error, setError] = useState(''), [notice, setNotice] = useState('');
@@ -25,6 +27,7 @@ export default function Home({ signedIn }) {
     try {
       const profile = await api('me');
       const [surveys, clientList] = await Promise.all([api('surveys'), isAdmin(profile) ? api('clients') : Promise.resolve([])]);
+      if(isAdmin(profile))api('research/design').then(d=>setBank(d.bank)).catch(()=>{});
       setMe(profile); setList(surveys); setClients(clientList); setOut(false);
     } catch (e) {
       if (e.status === 401) setOut(true); else setError(e.message);
@@ -80,7 +83,7 @@ export default function Home({ signedIn }) {
   };
 
   const builder = {
-    editing, title, setTitle, qs, preview, setPreview, setDrag, drop, move, edit, create, error,
+    bank, onBank: q=>setQs([...qs,{...blank(),text:q.text,type:q.type,options:(q.options||[]).join(', ')}]), editing, title, setTitle, qs, preview, setPreview, setDrag, drop, move, edit, create, error,
     closesAt, setCloses, limit, setLimit, client, setClient,
     previewQuestions: qs.map(prepare),
     onAdd: () => setQs([...qs, blank()]),
@@ -92,6 +95,6 @@ export default function Home({ signedIn }) {
 
   if (me.role === 'field-agent') return <AgentPortal me={me} surveys={list} actions={actions} notice={notice} />;
   if (me.role === 'client') return <ClientPortal me={me} surveys={list} actions={actions} notice={notice} />;
-  if (!isAdmin(me)) return <div className="page-loading"><p role="alert">{error || 'This account has no role assigned. Contact your administrator.'}</p></div>;
+  if (!isAdmin(me)) return <div className="page"><h1>Welcome, {me.name||me.email}</h1><Link className="btn" href="/research">Open research workspace</Link></div>;
   return <Dashboard me={me} list={list} clients={clients} qr={qr} notice={notice} actions={actions} builder={builder} />;
 }

@@ -1,7 +1,7 @@
 import ReportLogos from '../../components/ReportLogos';
 import Insights from '../../components/Insights';
 import { send } from '../../lib/offline';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { api } from '../../lib/api';
@@ -46,9 +46,11 @@ export default function Survey() {
   const [qError, setQError] = useState(''), [done, setDone] = useState(false), [who, setWho] = useState('');
   const [phase, setPhase] = useState('intro'), [cur, setCur] = useState(0), [busy, setBusy] = useState(false);
 
+  const [consent,setConsent]=useState(false), [lga,setLga]=useState(''), [queued,setQueued]=useState(false), [gps,setGps]=useState(null);
+  const started=useRef(null),submission=useRef(null);
   useEffect(() => {
     if (!isReady) return;
-    setData(null); setError(null); setQError(''); setDone(false); setPhase('intro'); setCur(0); setValues([]); setWho('');
+    setConsent(false);setLga('');setQueued(false);setGps(null);started.current=null;submission.current=null;setData(null); setError(null); setQError(''); setDone(false); setPhase('intro'); setCur(0); setValues([]); setWho('');
     const load = () => api(`${results ? 'results' : 'interview'}/${id}`)
       .then(d => { setData(d); setError(null); })
       .catch(e => setError({ message: e.message, status: e.status }));
@@ -71,7 +73,9 @@ export default function Survey() {
     if (busy) return;
     setBusy(true);
     try {
-      await send(id, { values, who });
+      submission.current ||= crypto.randomUUID();
+      const result=await send(id, { values, who, interviewerId:data.interviewerId, questionnaireVersion:data.questionnaireVersion, consent, lga, gpsConsent:Boolean(gps),gps, duration:Math.round((Date.now()-(started.current||Date.now()))/1000), uid:submission.current });
+      setQueued(result.queued);
       setDone(true);
     } catch (x) { setQError(x.message); }
     setBusy(false);
@@ -83,6 +87,8 @@ export default function Survey() {
   };
   const start = () => {
     setQError('');
+    if(data.consentRequired&&!consent){setQError('Confirm respondent consent before starting.');return;}
+    started.current ||= Date.now();
     if (data.identified) { setPhase('who'); return; }
     beginQuestions();
   };
@@ -181,7 +187,7 @@ export default function Survey() {
       <div className="tf-stage tf-done">
         <p className="tf-eyebrow">Interview recorded</p>
         <h1 className="tf-title">{data.thanks || 'Thank you. The response was recorded.'}</h1>
-        <p className="tf-note">The answers are saved against your agent account{data.interviewer ? ` (${data.interviewer})` : ''}, ready for the report.</p>
+        <p className="tf-note">{queued ? "Saved on this device; waiting for connection. " : "Submitted to FieldPulse. "}The answers are recorded against your agent account{data.interviewer ? ` (${data.interviewer})` : ''}, ready for the report.</p>
         <div className="tf-actions">
           <Link href="/" className="btn tf-ok">Back to your workspace <IconArrowRight /></Link>
         </div>
@@ -221,6 +227,10 @@ export default function Survey() {
         </p>
         {qError && <p className="tf-error" role="alert">{qError}</p>}
         <div className="tf-actions">
+          <label className="field"><span className="field-label">LGA / interview location (optional)</span><input value={lga} onChange={e=>setLga(e.target.value)} maxLength={100}/></label>
+          <div className="form-row"><button type="button" className="btn btn-outline" onClick={()=>{if(gps){setGps(null);return;}if(!navigator.geolocation){setQError("Location unavailable");return;}navigator.geolocation.getCurrentPosition(p=>setGps({lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy}),()=>setQError("Location permission denied or unavailable"),{timeout:10000});}}>{gps?"Remove captured location":"Capture GPS (optional, with consent)"}</button>{gps&&<span>Location captured</span>}</div>
+          {data.consentRequired&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Respondent has given informed consent.</label>}
+          {qError&&<p className="error" role="alert">{qError}</p>}
           <button type="button" className="btn tf-ok" onClick={start}>Start interview <IconArrowRight /></button>
           <span className="tf-hint">press <span className="tf-kbd">Enter</span> ↵</span>
         </div>

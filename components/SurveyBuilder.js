@@ -29,6 +29,7 @@ export default function SurveyBuilder({ builder, clients = [], error, previewQue
           <input value={title} onChange={e => setTitle(e.target.value)} required placeholder="e.g. Event feedback" />
         </label>
       </div>
+      {builder.bank?.length>0&&<label className="field"><span className="field-label">Add from question bank</span><select value="" onChange={e=>{const q=builder.bank.find(q=>q._id===e.target.value);if(q)builder.onBank(q);}}><option value="">Choose saved question</option>{builder.bank.map(q=><option key={q._id} value={q._id}>{q.text} ({q.language})</option>)}</select></label>}
       <div className="q-list">
         {qs.map((q, i) => <article key={i} className="q-editor" onDragOver={e => e.preventDefault()} onDrop={() => drop(i)}>
           <div className="q-editor-head">
