@@ -27,10 +27,47 @@ test('only field agents and admins can conduct interviews', () => {
   assert.equal(canInterview({ role: null }), false);
 });
 test('corporate clients only reach surveys conducted on their behalf', () => {
-  const client = { id: 'c1', role: 'client', email: 'client@acme.com', verified: true };
-  assert.equal(roleOf({ owner: 'a1', client: 'c1', members: [] }, client), 'client');
-  assert.equal(roleOf({ owner: 'a1', client: 'c2', members: [] }, client), undefined);
+  const client = { id: 'c1', company: 'company1', role: 'client', email: 'client@acme.com', verified: true };
+  assert.equal(roleOf({ owner: 'a1', client: 'c1', companies: ['company1'], members: [] }, client), 'client');
+  assert.equal(roleOf({ owner: 'a1', client: 'c2', companies: ['company2'], members: [] }, client), undefined);
   assert.equal(roleOf({ owner: 'a1', client: null, members: [] }, client), undefined);
-  assert.equal(roleOf({ owner: 'a1', client: 'c1', members: [] }, { id: 'g1', role: 'field-agent', verified: true }), undefined);
-  assert.equal(roleOf({ owner: 'a1', client: 'c1', members: [] }, { id: 'a2', role: 'admin', email: 'ops@example.com' }), 'owner');
+  assert.equal(roleOf({ owner: 'a1', client: 'c1', companies: ['company1'], members: [] }, { id: 'g1', role: 'field-agent', verified: true }), undefined);
+  assert.equal(roleOf({ owner: 'a1', client: 'c1', companies: ['company1'], members: [] }, { id: 'a2', role: 'admin', email: 'ops@example.com' }), 'owner');
+});
+
+import { permitted, transition, approvedFilter, interviewFlags, moneyKobo } from '../lib/research-policy.js';
+test('operational roles are isolated',()=>{
+  assert.equal(permitted('finance-officer','qa'),false);
+  assert.equal(permitted('qa-officer','qa'),true);
+  assert.equal(permitted('client','analytics'),false);
+  assert.equal(roleOf({owner:'staff'},{id:'staff',role:'finance-officer'}),undefined);
+});
+test('project lifecycle disallows skipping approvals',()=>{
+  assert.equal(transition('draft','active'),false);
+  assert.equal(transition('pilot','approved'),true);
+  assert.equal(transition('review','delivered'),true);
+});
+test('QA filters retain legacy data and block pending responses',()=>{
+  assert.deepEqual(approvedFilter,{$or:[{qaStatus:'approved'},{qaStatus:{$exists:false}}]});
+  assert.equal(interviewFlags(5,['Yes']).length,1);
+  assert.equal(interviewFlags(60,['Yes']).length,0);
+});
+test('finance amounts are nonnegative integer kobo',()=>{
+  assert.equal(moneyKobo('250.50'),25050);
+  assert.throws(()=>moneyKobo(-1));
+  assert.throws(()=>moneyKobo('NaN'));
+});
+
+import { encryptMedia, decryptMedia } from '../lib/media-crypto.js';
+test('MongoDB media encryption round trips and legacy media is readable',()=>{
+  const previous=process.env.MEDIA_ENCRYPTION_KEY;
+  try{
+    process.env.MEDIA_ENCRYPTION_KEY=Buffer.alloc(32,7).toString('base64');
+    const raw=Buffer.from('media test');
+    const encrypted=encryptMedia(raw);
+    assert.notDeepEqual(encrypted.data,raw);
+    assert.deepEqual(decryptMedia(encrypted),raw);
+    assert.deepEqual(decryptMedia({data:raw}),raw);
+    assert.throws(()=>decryptMedia({...encrypted,tag:Buffer.alloc(16).toString('base64')}));
+  }finally{if(previous===undefined)delete process.env.MEDIA_ENCRYPTION_KEY;else process.env.MEDIA_ENCRYPTION_KEY=previous;}
 });

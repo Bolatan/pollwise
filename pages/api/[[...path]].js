@@ -1,3 +1,6 @@
+import { encryptMedia } from '../../lib/media-crypto';
+import research from '../../lib/research';
+import { approvedFilter, interviewFlags } from '../../lib/research-policy';
 import suite from '../../lib/suite';
 import { workbook } from '../../lib/report';
 import org from '../../lib/org';
@@ -14,7 +17,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { sendLink } from '../../lib/mail';
-import { connect, User, Survey, Answer, Invite, Audit } from '../../lib/db';
+import { connect, User, Survey, Answer, Invite, Audit, Project } from '../../lib/db';
 import billing, { limiter } from '../../lib/billing';
 import more from '../../lib/more';
 import final, { notify } from '../../lib/final';
@@ -44,7 +47,7 @@ const auth = wrap(async (req, res, next) => {
   let t;
   try { t = jwt.verify(req.cookies.token, process.env.JWT_SECRET); } catch { return fail(res, 401, 'Please sign in'); }
   const user = await User.findById(t.id);
-  if (!user || (user.pv || 0) !== t.pv) return fail(res, 401, 'Please sign in');
+  if (!user || user.verified === false || (user.pv || 0) !== t.pv) return fail(res, 401, 'Please sign in');
   req.uid = t.id; req.user = user; next();
 });
 const staff = (req, res, next) => isAdmin(req.user) ? next() : fail(res, 403, 'Admins only');
@@ -112,7 +115,7 @@ app.get('/api/me', auth, (req, res) => res.json({
   id: req.uid, email: req.user.email, name: req.user.name || '', role: req.user.role || null, isSuperAdmin: isSuperAdmin(req.user)
 }));
 app.delete('/api/me', auth, wrap(async (req, res) => {
-  if (isAdmin(req.user) || req.user.role === 'field-agent') return fail(res, 400, 'Staff and field accounts are removed by the super admin from the accounts console.');
+  if (req.user.role !== 'client') return fail(res, 400, 'Staff and field accounts are removed by the super admin from the accounts console.');
   if (String(req.body.email || '').trim().toLowerCase() !== req.user.email) return fail(res, 400, 'Type your account email to confirm');
   const ids = await Survey.find({ owner: req.uid }).distinct('_id');
   await Answer.deleteMany({ survey: { $in: ids } });
@@ -147,11 +150,12 @@ app.get('/api/surveys', auth, wrap(async (req, res) => {
   }
   if (u.role === 'client') {
     const list = await Survey.find(u.company ? { companies: u.company, suspended: { $ne: true } } : { _id: null }).sort('-createdAt').lean();
-    return res.json(list.map(s => ({
+    return res.json(await Promise.all(list.map(async s => ({
       _id: s._id, title: s.title, archived: Boolean(s.archived), closed: Boolean(isClosed(s)), role: 'client',
-      count: s.count || 0, questions: s.questions.length
-    })));
+      count: await Answer.countDocuments({survey:s._id,...approvedFilter}), questions: s.questions.length
+    }))));
   }
+  if (['research-manager','field-supervisor','qa-officer','data-analyst','finance-officer'].includes(u.role)) return res.json([]);
   fail(res, 403, 'This account has no role assigned. Contact your administrator.');
 }));
 app.post('/api/surveys', auth, staff, wrap(async (req, res) => {
@@ -178,16 +182,20 @@ app.get('/api/interview/:id', auth, wrap(async (req, res) => {
   const s = await Survey.findById(req.params.id);
   if (!s || !isAssigned(req.user, s)) return fail(res, 404, 'Survey not found');
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
-  res.json({ title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email });
+  res.json({ title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
 }));
 app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
   const s = await Survey.findById(req.params.id);
   if (!s || !isAssigned(req.user, s)) return fail(res, 404, 'Survey not found');
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
-  if (isClosed(s)) return fail(res, 403, 'This survey is closed');
   const uid = req.body.uid ? String(req.body.uid).slice(0, 64) : undefined;
-  if (uid && await Answer.exists({ uid, survey: s._id })) return res.json({ ok: true });
+  if (uid && await Answer.exists({ uid, survey: s._id, agent:req.uid })) return res.json({ ok: true });
+  if (isClosed(s)) return fail(res,403,'This survey is closed');
+  if(s.project && await Project.exists({name:s.project,company:{$ne:null},status:{$nin:['pilot','active']}}))return fail(res,409,'The research project is not open for fieldwork');
+  if (req.body.interviewerId && req.body.interviewerId !== req.uid) return fail(res,403,'Interview belongs to another account');
+  if (s.consentRequired && req.body.consent!==true) return fail(res,400,'Respondent consent required');
+  if (req.body.questionnaireVersion && Number(req.body.questionnaireVersion)!==(s.questionnaireVersion||1)) return fail(res,409,'Questionnaire changed; contact your supervisor');
   const input = Array.isArray(req.body.values) ? req.body.values : [];
   const values = s.questions.map((q, i) => {
     const v = input[i];
@@ -211,16 +219,26 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (s.identified && !who) return fail(res, 400, 'Enter the respondent’s name or email');
   // one atomic update, so simultaneous submissions cannot pass the limit
   const open = await Survey.findOneAndUpdate(
-    { _id: s._id, $or: [{ limit: null }, { $expr: { $lt: ['$count', '$limit'] } }] }, { $inc: { count: 1 } });
+    { _id:s._id, archived:{$ne:true}, suspended:{$ne:true}, $and:[{$or:[{opensAt:null},{opensAt:{$lte:new Date()}}]},{$or:[{closesAt:null},{closesAt:{$gt:new Date()}}]},{$or:[{limit:null},{$expr:{$lt:['$count','$limit']}}]},...((s.questionnaireVersion||1)===1?[{$or:[{questionnaireVersion:1},{questionnaireVersion:{$exists:false}}]}]:[{questionnaireVersion:s.questionnaireVersion}])] }, { $inc: { count: 1 } });
   if (!open) return fail(res, 403, 'This survey is closed');
+  const createdFiles=[];
+  try {
   for (const [i, q] of s.questions.entries()) {
     if (!['photo', 'audio', 'video', 'file'].includes(q.type) || !values[i]) continue;
     const comma = values[i].indexOf(',');
-    const file = await StoredFile.create({ survey: s._id, type: values[i].slice(5, values[i].indexOf(';')), data: Buffer.from(values[i].slice(comma + 1), 'base64') });
-    values[i] = file.id;
+    const file = await StoredFile.create({ survey: s._id, type: values[i].slice(5, values[i].indexOf(';')), ...encryptMedia(Buffer.from(values[i].slice(comma + 1), 'base64')) });
+    createdFiles.push(file._id); values[i] = file.id;
   }
-  await Answer.create({ survey: s._id, agent: req.uid, values, who, uid });
-  await notify(s, values);
+  const duration=Number(req.body.duration);
+  const gps=req.body.gps, validGps=req.body.gpsConsent===true&&gps&&Number.isFinite(gps.lat)&&Math.abs(gps.lat)<=90&&Number.isFinite(gps.lon)&&Math.abs(gps.lon)<=180&&Number.isFinite(gps.accuracy)&&gps.accuracy>=0;
+  await Answer.create({ ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true, ...(validGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), lga:String(req.body.lga||'').slice(0,100), questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:interviewFlags(duration,values)}:{}) });
+  } catch(e) {
+    await Survey.updateOne({_id:s._id},{$inc:{count:-1}});
+    await StoredFile.deleteMany({_id:{$in:createdFiles}});
+    if(e.code===11000&&uid&&await Answer.exists({survey:s._id,agent:req.uid,uid}))return res.json({ok:true});
+    throw e;
+  }
+  if (!s.qaRequired) await notify(s, values);
   res.json({ ok: true });
 }));
 
@@ -228,7 +246,7 @@ const owned = async req => {
   const s = await Survey.findById(req.params.id);
   const role = s && roleOf(s, req.user);
   if (!s || !role) return null;
-  const rows = await Answer.find({ survey: s._id }).sort('createdAt').lean();
+  const rows = await Answer.find({ survey: s._id, ...(role==='client'?approvedFilter:{}) }).sort('createdAt').lean();
   // photos and recordings can identify people, so only admins receive them
   if (!isAdmin(req.user)) rows.forEach(r => s.questions.forEach((q, i) => { if (['photo', 'audio', 'video', 'file'].includes(q.type)) r.values[i] = ''; }));
   return { s, role, rows };
@@ -259,6 +277,7 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
   const cell = t => { if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
   res.attachment('results.csv').send('\ufeff' + table.map(r => r.map(cell).join(',')).join('\r\n'));
 }));
+research(app,{wrap,auth,fail});
 org(app, { wrap, auth, staff });
 suite(app, { wrap, auth, staff });
 team(app, { wrap, auth, fail, staff });

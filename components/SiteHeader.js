@@ -21,6 +21,7 @@ export default function SiteHeader({ signedIn, me }) {
         <Brand />
         <nav className="header-nav" aria-label="Primary">
           <Link href="/" className="header-link">Home</Link>
+          {signedIn && me?.role!=='client' && <Link href="/research" className="header-link">Research</Link>}
           {signedIn && <Link href="/welcome" className="header-link">Landing page</Link>}
         </nav>
       </div>
