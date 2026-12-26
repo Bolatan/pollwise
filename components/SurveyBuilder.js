@@ -15,6 +15,7 @@ export default function SurveyBuilder({ builder, clients = [], error, previewQue
       {editing && <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>Cancel editing</button>}
     </div>
     <form onSubmit={create} className="builder-form">
+      {builder.projectFields}
       <div className="builder-top">
         <label className="field">
           <span className="field-label">Start from a template</span>
@@ -85,7 +86,7 @@ export default function SurveyBuilder({ builder, clients = [], error, previewQue
           </div>}
         </article>)}
       </div>
-      <div className="builder-meta">
+      {!builder.hideMetadata&&<div className="builder-meta">
         <label className="field">
           <span className="field-label">Closes on <span className="field-hint">(optional)</span></span>
           <input type="datetime-local" value={closesAt} onChange={e => setCloses(e.target.value)} />
@@ -94,14 +95,14 @@ export default function SurveyBuilder({ builder, clients = [], error, previewQue
           <span className="field-label">Response limit <span className="field-hint">(optional)</span></span>
           <input type="number" min="1" value={limit} onChange={e => setLimit(e.target.value)} />
         </label>
-      </div>
+      </div>}
       {preview && <Preview title={title} questions={previewQuestions} />}
       <div className="builder-actions">
         <div className="builder-actions-left">
           <button type="button" className="btn btn-outline" onClick={onAdd}>Add question</button>
           <button type="button" className="btn btn-outline" aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? 'Hide preview' : 'Preview'}</button>
         </div>
-        <button className="btn">{editing ? 'Save changes' : 'Publish survey'}</button>
+        <button className="btn" disabled={builder.saving}>{builder.saving?'Saving…':builder.submitLabel||(editing ? 'Save changes' : 'Publish survey')}</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
     </form>
