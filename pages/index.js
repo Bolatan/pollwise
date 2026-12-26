@@ -4,15 +4,11 @@ import QRCode from 'qrcode';
 import { api } from '../lib/api';
 import { TEMPLATES } from '../lib/templates';
 import { isAdmin } from '../lib/roles';
+import { blank, noSkip, prepare, fromStored } from '../lib/survey-builder-state';
 import Landing from '../components/Landing';
 import Dashboard from '../components/Dashboard';
 import AgentPortal from '../components/AgentPortal';
 import ClientPortal from '../components/ClientPortal';
-
-const blank = () => ({ text: '', type: 'text', options: '', rows: '', required: false, skipIf: '', skipTo: '' });
-const noSkip = list => list.map(q => ({ ...q, skipIf: '', skipTo: '' }));
-const split = text => [...new Set((text || '').split(',').map(o => o.trim()).filter(Boolean))];
-const prepare = q => ({ ...q, skipTo: q.skipIf && q.skipTo !== '' ? Number(q.skipTo) : null, options: split(q.options), rows: split(q.rows) });
 
 export default function Home({ signedIn }) {
   const [bank,setBank]=useState([]);
@@ -67,7 +63,7 @@ export default function Home({ signedIn }) {
     edit: s => run(async () => {
       const { survey } = await api('manage/' + s._id);
       setEditing(s._id); setTitle(survey.title); setClient(survey.client || '');
-      setQs(survey.questions.map(q => ({ ...q, options: q.options.join(', '), rows: (q.rows || []).join(', '), skipIf: q.skipIf || '', skipTo: q.skipTo ?? '' })));
+      setQs(survey.questions.map(fromStored));
     }),
     archive: s => run(async () => { await api('archive/' + s._id, {}); await load(); }),
     copy: s => run(async () => {

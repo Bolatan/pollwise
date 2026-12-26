@@ -15,7 +15,7 @@ const reasons = {
 };
 const lines = text => text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
 
-export default function QuestionnaireAssistant({ canImport=false, onImported }) {
+export default function QuestionnaireAssistant({ canImport=false, onImported, projects }) {
   const [objective, setObjective] = useState('');
   const [draft, setDraft] = useState('');
   const [rawDirty,setRawDirty]=useState(false);
@@ -26,7 +26,7 @@ export default function QuestionnaireAssistant({ canImport=false, onImported }) 
   const [surveyError,setSurveyError]=useState('');
   const [surveys,setSurveys]=useState([]);
   const [destination,setDestination]=useState('new');
-  const [title,setTitle]=useState('');
+  const [title,setTitle]=useState(''),[projectId,setProjectId]=useState(''),[qaRequired,setQA]=useState(true);
   const [surveyId,setSurveyId]=useState('');
   const [saved,setSaved]=useState(null);
   const nextId=useRef(0);
@@ -81,12 +81,13 @@ export default function QuestionnaireAssistant({ canImport=false, onImported }) 
     let reviewed;
     try{reviewed=validateImportedQuestions(questions.map(q=>({text:q.text,type:q.type,required:q.required,options:lines(q.optionsText),rows:lines(q.rowsText)})));}
     catch(e){setError(e.message);return;}
+    if(destination==='new'&&projects&&!projectId){setError('Select a research project');return;}
     if(destination==='new'&&!title.trim()){setError('Enter a survey title');return;}
     if(destination==='existing'&&!eligible){setError('Select a survey with no responses and sufficient question capacity');return;}
     submitting.current=true;
     setBusy('import');
     try{
-      const response=await api('research/questionnaire-import',{destination,title,surveyId,expectedVersion:selected?.version,questions:reviewed});
+      const response=await api('research/questionnaire-import',{destination,title,surveyId,expectedVersion:selected?.version,questions:reviewed,...(destination==='new'&&projects?{projectId,qaRequired}:{})});
       setSaved(response);
       await refreshSurveys();
       // Do not turn a successful write into a failure if the workspace refresh fails.
@@ -140,7 +141,8 @@ export default function QuestionnaireAssistant({ canImport=false, onImported }) 
           <label className="field"><span className="field-label">Destination</span><select value={destination} onChange={e=>{setDestination(e.target.value);setSaved(null);}} disabled={Boolean(busy)}><option value="new">Create new survey</option><option value="existing">Append to existing survey</option></select></label>
           {destination==='new'?<>
             <label className="field"><span className="field-label">Survey title</span><input required maxLength={200} value={title} onChange={e=>{setTitle(e.target.value);setSaved(null);}} disabled={Boolean(busy)}/></label>
-            <p>New surveys require respondent consent. Configure project, client and field assignments afterwards.</p>
+            {projects&&<><label className="field"><span className="field-label">Research project</span><select required value={projectId} onChange={e=>{setProjectId(e.target.value);setSaved(null);}} disabled={Boolean(busy)}><option value="">Select project…</option>{projects.map(p=><option key={p._id} value={p._id}>{p.name}</option>)}</select></label><label className="check"><input type="checkbox" checked={qaRequired} onChange={e=>setQA(e.target.checked)} disabled={Boolean(busy)}/> QA required</label></>}
+            <p>New surveys require respondent consent. {projects?'The selected project and its company are linked automatically. Assign field agents afterwards.':'Configure project, client and field assignments afterwards.'}</p>
           </>:<>
             <label className="field"><span className="field-label">Existing survey</span><select required value={surveyId} onChange={e=>{setSurveyId(e.target.value);setSaved(null);}} disabled={Boolean(busy)}><option value="">Select survey…</option>{surveys.map(s=><option key={s._id} value={s._id} disabled={s.count>0||s.questions+questions.length>MAX_SURVEY_QUESTIONS}>{s.title} — {s.questions} questions{s.count>0?' (has responses)':s.questions+questions.length>MAX_SURVEY_QUESTIONS?' (capacity exceeded)':''}</option>)}</select></label>
             <button type="button" className="btn btn-outline btn-sm" disabled={Boolean(busy)} onClick={refreshSurveys}>Refresh survey list</button>
@@ -150,7 +152,7 @@ export default function QuestionnaireAssistant({ canImport=false, onImported }) 
           <button className="btn" disabled={Boolean(busy)||rawDirty||Boolean(saved)||questions.length<1||questions.length>MAX_SURVEY_QUESTIONS||(destination==='existing'&&!eligible)}>{destination==='new'?'Create survey from reviewed questions':'Append reviewed questions'}</button>
         </div>:<p>Only administrators can create or modify surveys. You can review and edit the draft here for an administrator.</p>}
       </form>
-      {saved&&<div className="notice" role="status">{saved.imported} questions imported into {saved.title} (version {saved.version}). <Link href={'/manage/'+saved._id}>Open survey settings</Link></div>}
+      {saved&&<div className="notice" role="status">{saved.imported} questions imported into {saved.title} (version {saved.version}){saved.project?' — '+saved.project:''}. <Link href={'/manage/'+saved._id}>Open survey settings</Link></div>}
     </>}
     {error && <p role="alert" className="error">{error}</p>}
   </>;

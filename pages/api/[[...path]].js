@@ -19,7 +19,8 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { sendLink } from '../../lib/mail';
-import { connect, User, Survey, Answer, Invite, Audit, Project } from '../../lib/db';
+import { connect, User, Survey, Answer, Invite, Audit, Project, Company } from '../../lib/db';
+import { linkedSurveyFields } from '../../lib/project-survey';
 import billing, { limiter } from '../../lib/billing';
 import more from '../../lib/more';
 import final, { notify } from '../../lib/final';
@@ -164,9 +165,19 @@ app.post('/api/surveys', auth, staff, wrap(async (req, res) => {
   const { title, questions, closesAt, limit, client } = req.body;
   if (!title || !Array.isArray(questions) || !questions.length || questions.length > 50) return fail(res, 400, 'Add a title and 1 to 50 questions');
   if (questions.some(q => !q.text || (q.type === 'matrix' && !q.rows?.length) || (hasOptions(q.type) && !(q.options?.length > 1)))) return fail(res, 400, 'Each question needs text; choice questions need 2+ options');
-  const resolved = await resolveClient(client);
-  if (resolved.error) return fail(res, 400, resolved.error);
-  res.json(await Survey.create({ owner: req.uid, client: resolved.client, title, questions, closesAt: closesAt || undefined, limit: limit || undefined }));
+  let fields;
+  if ('projectId' in req.body) {
+    const linked=await linkedSurveyFields({Project,Company},req.body.projectId,req.body.qaRequired);
+    if(linked.error)return fail(res,400,linked.error);
+    fields=linked.fields;
+  } else {
+    const resolved = await resolveClient(client);
+    if (resolved.error) return fail(res, 400, resolved.error);
+    fields={client:resolved.client};
+  }
+  const created=await Survey.create({ owner:req.uid, title, questions, closesAt:closesAt||undefined, limit:limit||undefined, ...fields });
+  if(fields.project)await Audit.create({user:req.user.email,action:'Create linked research survey',survey:created._id});
+  res.json(created);
 }));
 app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
   const s = await Survey.findOneAndDelete({ _id: req.params.id });
