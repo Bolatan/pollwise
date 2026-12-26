@@ -48,6 +48,7 @@ export default function Results({ survey, rows: everyRow }) {
     </div>}
     <p><label>From <input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label> <label>To <input type="date" value={to} onChange={e => setTo(e.target.value)} /></label></p>
     <details><summary>Responses per day</summary>{Object.entries(trend).map(([d, n]) => <p key={d}>{d}: {n} <meter min="0" max={allRows.length} value={n} /></p>)}</details>
+    <p>Completion rate: {allRows.length && survey.questions.length ? Math.round(100 * allRows.reduce((n, r) => n + r.values.filter(v => v !== '' && v != null && !(Array.isArray(v) && !v.length)).length, 0) / (allRows.length * survey.questions.length)) + '% of questions answered' : 'no data yet'}</p>
     <div className="results-grid">
       {survey.questions.map((q, i) => {
         const raw = rows.map(r => r.values[i]);

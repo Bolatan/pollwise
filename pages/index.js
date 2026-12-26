@@ -86,7 +86,7 @@ export default function Home({ signedIn }) {
     onAdd: () => setQs([...qs, blank()]),
     onRemove: i => setQs(noSkip(qs.filter((_, n) => n !== i))),
     onChangeType: (i, type) => setQs(qs.map((x, n) => n === i ? { ...x, type, skipIf: '', skipTo: '' } : x)),
-    onTemplate: name => { setTitle(name); setQs(TEMPLATES[name].map(q => ({ ...q }))); },
+    onTemplate: name => { if (name === 'blank') return resetBuilder(); setTitle(name); setQs(TEMPLATES[name].map(q => ({ ...q }))); },
     onCancel: resetBuilder
   };
 

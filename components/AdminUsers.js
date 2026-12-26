@@ -4,6 +4,8 @@ import { ROLE_LABELS, SUPER_ADMIN_EMAIL } from '../lib/roles';
 
 export default function AdminUsers({ actor }) {
   const [users, setUsers] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [link, setLink] = useState('');
+  const [companies, setCompanies] = useState([]), [newRole, setNewRole] = useState('field-agent');
+  useEffect(() => { api('companies').then(setCompanies).catch(e => setError(e.message)); }, []);
   const roles = actor.isSuperAdmin ? ['admin', 'field-agent', 'client'] : ['field-agent', 'client'];
   const load = () => api('admin/users').then(setUsers).catch(e => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -14,7 +16,7 @@ export default function AdminUsers({ actor }) {
     e.preventDefault();
     const form = e.target, f = new FormData(form);
     act(async () => {
-      const d = await api('admin/users', { email: f.get('email'), name: f.get('name'), role: f.get('role') });
+      const d = await api('admin/users', { email: f.get('email'), name: f.get('name'), role: f.get('role'), company: f.get('company') });
       setNotice(d.message);
       if (d.link) setLink(location.origin + d.link);
       form.reset();
@@ -52,8 +54,10 @@ export default function AdminUsers({ actor }) {
           <label className="field"><span className="field-label">Work email</span><input name="email" type="email" required placeholder="name@company.com" autoComplete="off" /></label>
           <label className="field"><span className="field-label">Name or organisation <span className="field-hint">(optional)</span></span><input name="name" maxLength={120} placeholder="Acme Ltd" autoComplete="off" /></label>
           <label className="field"><span className="field-label">Role</span>
-            <select name="role">{roles.map(r => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}</select>
+            <select name="role" value={newRole} onChange={e => setNewRole(e.target.value)}>{roles.map(r => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}</select>
           </label>
+          {newRole === 'client' && <label className="field"><span className="field-label">Company</span>
+            <select name="company" required defaultValue=""><option value="" disabled>{companies.length ? 'Choose a company' : 'Add a company first'}</option>{companies.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}</select></label>}
         </div>
         <div className="form-row"><button className="btn">Create account &amp; send setup link</button></div>
         <p className="field-hint">

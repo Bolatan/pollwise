@@ -1,3 +1,4 @@
+import org from '../../lib/org';
 import rounds from '../../lib/rounds';
 import { deck } from '../../lib/deck';
 import plus from '../../lib/plus';
@@ -176,7 +177,7 @@ app.get('/api/interview/:id', auth, wrap(async (req, res) => {
   const s = await Survey.findById(req.params.id);
   if (!s || !isAssigned(req.user, s)) return fail(res, 404, 'Survey not found');
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
-  res.json({ title: s.title, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email });
+  res.json({ title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email });
 }));
 app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
@@ -258,6 +259,7 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
   const cell = t => { if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
   res.attachment('results.csv').send('\ufeff' + table.map(r => r.map(cell).join(',')).join('\r\n'));
 }));
+org(app, { wrap, auth, staff });
 team(app, { wrap, auth, fail, staff });
 rounds(app, { wrap, auth, fail, staff });
 plus(app, { wrap, auth, fail, staff });

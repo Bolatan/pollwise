@@ -7,13 +7,14 @@ const localInput = d => d ? new Date(new Date(d) - new Date().getTimezoneOffset(
 
 export default function Manage() {
   const { query: { id }, isReady } = useRouter();
-  const [data, setData] = useState(null), [clients, setClients] = useState([]), [message, setMessage] = useState('');
+  const [data, setData] = useState(null), [companies, setCompanies] = useState([]), [message, setMessage] = useState('');
   const load = () => api('manage/' + id).then(setData).catch(e => setMessage(e.message));
-  useEffect(() => { if (isReady) { load(); api('clients').then(setClients).catch(() => {}); } }, [isReady, id]);
+  useEffect(() => { if (isReady) { load(); api('companies').then(setCompanies).catch(() => {}); } }, [isReady, id]);
   if (!data) return <div className="page-loading"><p role="status">{message || 'Loading…'}</p></div>;
   const run = (path, method) => async e => {
     e.preventDefault(); setMessage('Working…');
     const body = e.target.tagName === 'FORM' ? Object.fromEntries(new FormData(e.target)) : {};
+    if (path === 'surveys' && companies.length) body.companies = new FormData(e.target).getAll('companies');
     if (body.opensAt) body.opensAt = new Date(body.opensAt).toISOString();
     try { const d = await api(`${path}/${id}`, body, method); setMessage(d.message || 'Saved'); await load(); } catch (x) { setMessage(x.message); }
   };
@@ -44,14 +45,11 @@ export default function Manage() {
             <label className="field"><span className="field-label">Title</span><input name="title" defaultValue={survey.title} required /></label>
             <label className="field"><span className="field-label">Response limit <span className="field-hint">(optional)</span></span><input name="limit" type="number" min="1" defaultValue={survey.limit || ''} /></label>
           </div>
-          <label className="field">
-            <span className="field-label">Conducted on behalf of <span className="field-hint">(corporate client)</span></span>
-            <select name="client" defaultValue={survey.client || ''}>
-              <option value="">No client — internal study</option>
-              {clients.map(c => <option key={c._id} value={c._id}>{c.name ? `${c.name} — ${c.email}` : c.email}</option>)}
-            </select>
-            <span className="field-hint">Only the client selected here can see this survey in their reports.</span>
-          </label>
+          <fieldset><legend>Conducted on behalf of (companies)</legend>
+            {!companies.length && <p>Add companies under Accounts &amp; moderation.</p>}
+            {companies.map(c => <label key={c._id} style={{ display: 'block' }}><input type="checkbox" name="companies" value={c._id} defaultChecked={(survey.companies || []).includes(c._id)} /> {c.name}</label>)}
+          </fieldset>
+          <label className="field">Description<textarea name="description" maxLength="1000" defaultValue={survey.description || ''} /></label>
           <input type="hidden" name="closesAt" value={survey.closesAt || ''} />
           <div className="form-row"><button className="btn">Save changes</button></div>
         </form>
@@ -67,7 +65,11 @@ export default function Manage() {
         <form onSubmit={run('settings')} className="form-stack">
           <div className="field-grid">
             <label className="field"><span className="field-label">Brand colour</span><input name="color" placeholder="#00695c" defaultValue={survey.color || ''} /></label>
-            <label className="field"><span className="field-label">Logo address (https)</span><input name="logo" defaultValue={survey.logo || ''} placeholder="https://…" /></label>
+            <label className="field"><span className="field-label">Logo (PNG or JPEG under 350 KB)</span>
+            <input type="file" accept="image/png,image/jpeg" onChange={e => { const file = e.target.files[0], hidden = e.target.form.elements.logo; if (!file) return; const r = new FileReader(); r.onload = () => { hidden.value = r.result; setMessage('Logo ready. Save settings to apply.'); }; r.readAsDataURL(file); }} />
+            <input type="hidden" name="logo" defaultValue={survey.logo || ''} />
+            {survey.logo && <img src={survey.logo} alt="Current logo" style={{ maxWidth: 140 }} />}
+          </label>
           </div>
           <label className="field"><span className="field-label">Thank-you message</span><input name="thanks" defaultValue={survey.thanks || ''} placeholder="Thank you. The response was recorded." /></label>
           <label className="field"><span className="field-label">Slack or Google Apps Script webhook</span><input name="webhook" defaultValue={survey.webhook || ''} /></label>

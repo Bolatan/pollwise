@@ -19,7 +19,8 @@ export default function SurveyBuilder({ builder, clients = [], error, previewQue
         <label className="field">
           <span className="field-label">Start from a template</span>
           <select value="" onChange={e => { if (e.target.value) onTemplate(e.target.value); }}>
-            <option value="" disabled>Choose a template</option>
+            <option value="" disabled>Choose how to start</option>
+            <option value="blank">Blank survey (no template)</option>
             {Object.keys(TEMPLATES).map(t => <option key={t}>{t}</option>)}
           </select>
         </label>

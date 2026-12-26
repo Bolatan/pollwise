@@ -211,7 +211,7 @@ export default function Survey() {
         {data.logo && <img className="tf-logo" src={data.logo} alt="Logo" />}
         <div>
           <p className="tf-eyebrow">Field interview</p>
-          <h1 className="tf-title">{data.title}</h1>
+          <h1 className="tf-title">{data.title}</h1>{data.description && <p>{data.description}</p>}
         </div>
         <p className="tf-note">
           {data.identified ? 'Ask the respondent for their name or email; it will be stored with their answers. ' : 'Responses are recorded without the respondent’s name. '}

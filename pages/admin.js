@@ -4,10 +4,11 @@ import { api } from '../lib/api';
 import AdminUsers from '../components/AdminUsers';
 import Ops from '../components/Ops';
 import Tools from '../components/Tools';
+import Companies from '../components/Companies';
 import Assignments from '../components/Assignments';
 
 export default function Admin() {
-  const [list, setList] = useState(null), [me, setMe] = useState(null), [error, setError] = useState('');
+  const [list, setList] = useState(null), [me, setMe] = useState(null), [error, setError] = useState(''), [tab, setTab] = useState('Users');
   const load = () => api('admin').then(setList).catch(e => setError(e.message));
   useEffect(() => {
     api('me').then(setMe).catch(e => setError(e.message));
@@ -25,11 +26,16 @@ export default function Admin() {
       </div>
     </header>
     {error && <p className="error" role="alert">{error}</p>}
-    {staff && <AdminUsers actor={me} />}
-    {staff && <Assignments />}
-    {staff && <Tools />}
-    {staff && <Ops />}
-    <section className="section-block" aria-labelledby="reported-title">
+    {staff && <nav aria-label="Sections" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+      {['Users', 'Companies', 'Teams', 'Assignments', 'Reports', 'System', 'Moderation'].map(t => <button type="button" key={t} aria-current={tab === t ? 'page' : undefined} className={tab === t ? 'btn btn-sm' : 'btn btn-outline btn-sm'} onClick={() => setTab(t)}>{t}</button>)}
+    </nav>}
+    {staff && tab === 'Users' && <><AdminUsers actor={me} /><Ops show="usernames" /></>}
+    {staff && tab === 'Companies' && <Companies />}
+    {staff && tab === 'Teams' && <Ops show="teams" />}
+    {staff && tab === 'Assignments' && <Assignments />}
+    {staff && tab === 'Reports' && <><Tools show="reports" /><Ops show="logo" /></>}
+    {staff && tab === 'System' && <><Ops show="system" /><Tools show="audit" /></>}
+    <section className="section-block" aria-labelledby="reported-title" hidden={staff && tab !== 'Moderation'}>
       <div className="section-head">
         <div>
           <p className="eyebrow">Moderation</p>
