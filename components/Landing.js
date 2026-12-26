@@ -19,10 +19,10 @@ const ACCESS = [
   'Admins: studies, accounts and every client report'
 ];
 
-export default function Landing({ onSubmit, error, notice }) {
+export default function Landing({ onSubmit, error, notice, signedIn }) {
   return <>
     <div className="announce">
-      <p>Field agents conduct every interview. Corporate clients sign in to read the results. <a href="#signin">Sign in</a></p>
+      <p>Field agents conduct every interview. Corporate clients sign in to read the results. {signedIn ? <Link href="/">Go to your workspace</Link> : <a href="#signin">Sign in</a>}</p>
     </div>
 
     <section className="hero">
@@ -31,7 +31,7 @@ export default function Landing({ onSubmit, error, notice }) {
         <h1>Interviews in the field.<br />Answers on your desk.</h1>
         <p className="hero-sub">Admins design the study, field agents conduct the interviews on any device, and corporate clients sign in to view and export the reports conducted on their behalf.</p>
         <div className="hero-actions">
-          <a className="btn btn-light" href="#signin">Sign in to your workspace</a>
+          {signedIn ? <Link className="btn btn-light" href="/">Go to your workspace</Link> : <a className="btn btn-light" href="#signin">Sign in to your workspace</a>}
           <a className="btn btn-outline-light" href="#how">How a study runs</a>
         </div>
       </div>
@@ -78,7 +78,7 @@ export default function Landing({ onSubmit, error, notice }) {
       </div>
     </section>
 
-    <section className="signin-section" id="signin">
+    {!signedIn && <section className="signin-section" id="signin">
       <div className="signin-grid">
         <div className="signin-copy">
           <p className="eyebrow">Sign in</p>
@@ -113,6 +113,6 @@ export default function Landing({ onSubmit, error, notice }) {
           <div className="auth-links"><Link href="/account">Forgot password or first-time setup?</Link></div>
         </div>
       </div>
-    </section>
+    </section>}
   </>;
 }
