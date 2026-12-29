@@ -17,12 +17,13 @@ import { captureGps, GPS_ERRORS } from '../../lib/gps';
 const isAnswered = (q, v) => {
   if (q.type === 'matrix') return q.rows.every((_, r) => v?.[r]);
   if (q.type === 'ranking') return Array.isArray(v) && v.length === q.options.length;
-  if (q.type === 'multi') return Array.isArray(v) && v.length > 0;
+  if (q.type === 'multi' || q.type === 'repeat') return Array.isArray(v) && v.length > 0;
   if (['rating', 'nps', 'single', 'dropdown'].includes(q.type)) return v !== '' && v != null;
   return String(v ?? '').trim() !== '';
 };
 
 const requiredMessage = q => {
+  if (q.type === 'repeat') return 'Add at least one entry to continue.';
   if (q.type === 'multi') return 'Choose at least one option to continue.';
   if (q.type === 'ranking') return 'Rank every option to continue.';
   if (q.type === 'matrix') return 'Pick an answer for every row to continue.';

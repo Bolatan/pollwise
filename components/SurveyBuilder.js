@@ -57,7 +57,7 @@ export default function SurveyBuilder({ builder, clients = [], error, previewQue
               </select>
             </label>
             {hasOptions(q.type) && <label className="field">
-              <span className="field-label">Options <span className="field-hint">separated by commas</span></span>
+              <span className="field-label">{q.type === 'repeat' ? 'Field names (at least 2)' : 'Options'} <span className="field-hint">separated by commas</span></span>
               <input value={q.options} onChange={e => edit(i, 'options', e.target.value)} required placeholder="Yes, No, Not sure" />
             </label>}
             {q.type === 'matrix' && <label className="field">

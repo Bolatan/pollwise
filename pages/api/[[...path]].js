@@ -33,6 +33,7 @@ import team, { ensureSuperAdmin, resolveClient } from '../../lib/team';
 import { sha, byToken } from '../../lib/tokens';
 import { roleOf, isAdmin, isSuperAdmin, canInterview, ROLE_LABELS } from '../../lib/roles';
 import { hasOptions, choices, visible } from '../../lib/logic';
+import { cleanRepeat } from '../../lib/repeat';
 import { publicBlock, checkAnswers } from '../../lib/public-survey';
 
 const isClosed = s => s.archived || (s.opensAt && s.opensAt > new Date()) || (s.closesAt && s.closesAt <= new Date()) || (s.limit && s.count >= s.limit);
@@ -266,6 +267,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
     const v = input[i];
     if (q.type === 'matrix') return q.rows.map((_, r) => q.options.includes(v?.[r]) ? v[r] : '');
     if (q.type === 'ranking') { const r = Array.isArray(v) ? [...new Set(v)].filter(x => q.options.includes(x)) : []; return r.length === q.options.length ? r : []; }
+    if (q.type === 'repeat') return cleanRepeat(q.options, v);
     if (q.type === 'multi') return Array.isArray(v) ? [...new Set(v)].filter(x => q.options.includes(x)) : [];
     if (['single', 'dropdown', 'rating', 'nps', 'yesno'].includes(q.type)) return choices(q).includes(v) ? v : '';
     if (q.type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';

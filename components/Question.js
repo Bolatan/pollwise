@@ -1,4 +1,5 @@
 import Capture from './Capture';
+import Repeat from './Repeat';
 import { choices, displayOptions } from '../lib/logic';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -7,7 +8,8 @@ const letterAt = i => LETTERS[i] || String(i + 1);
 export default function Question({ q, name, value, onChange, autoFocus }) {
   const req = q.required, list = Array.isArray(value) ? value : [];
   let body;
-  if (q.type === 'long') body = <textarea className="tf-input tf-textarea" aria-label={q.text} aria-required={req || undefined} maxLength="2000" autoFocus={autoFocus} value={value || ''} onChange={e => onChange(e.target.value)} />;
+  if (q.type === 'repeat') body = <Repeat fields={q.options} value={value} onChange={onChange} />;
+  else if (q.type === 'long') body = <textarea className="tf-input tf-textarea" aria-label={q.text} aria-required={req || undefined} maxLength="2000" autoFocus={autoFocus} value={value || ''} onChange={e => onChange(e.target.value)} />;
   else if (['text', 'date'].includes(q.type)) body = <input className="tf-input" type={q.type} aria-label={q.text} aria-required={req || undefined} maxLength={q.type === 'text' ? '2000' : undefined} autoFocus={autoFocus} value={value || ''} onChange={e => onChange(e.target.value)} />;
   else if (q.type === 'dropdown') body = <select className="tf-input tf-select" aria-label={q.text} aria-required={req || undefined} autoFocus={autoFocus} value={value || ''} onChange={e => onChange(e.target.value)}>
     <option value="">Choose one…</option>{displayOptions(q).map(o => <option key={o}>{o}</option>)}
