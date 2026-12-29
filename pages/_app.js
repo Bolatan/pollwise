@@ -26,8 +26,8 @@ export default function App({ Component, pageProps, signedIn }) {
   return (
     <div className={`${sans.variable} ${serif.variable} app-root`}>
       <Head>
-        <title>FieldPulse — Field interviews, reported to clients</title>
-        <meta name="description" content="FieldPulse runs field research end to end: admins design surveys, field agents conduct interviews, and corporate clients sign in to view and export reports conducted on their behalf." />
+        <title>FieldSense — Field interviews, reported to clients</title>
+        <meta name="description" content="FieldSense runs field research end to end: admins design surveys, field agents conduct interviews, and corporate clients sign in to view and export reports conducted on their behalf." />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#092f25" />
       </Head>

@@ -10,7 +10,7 @@ export default function ClientPortal({ me, surveys, actions, notice }) {
       <div>
         <p className="eyebrow">Corporate client · {clientLabel(me)}</p>
         <h1>Your reports</h1>
-        <p className="lead">Surveys conducted on your behalf by FieldPulse field agents. Open a report to explore the results, or export the data to your own tools.</p>
+        <p className="lead">Surveys conducted on your behalf by FieldSense field agents. Open a report to explore the results, or export the data to your own tools.</p>
       </div>
       <div className="page-actions">
         <span className="pill pill-role">Corporate client</span>
@@ -27,7 +27,7 @@ export default function ClientPortal({ me, surveys, actions, notice }) {
       {surveys.length === 0 ? <div className="empty-state">
         <span className="survey-badge tone-lilac" aria-hidden="true"><IconChart /></span>
         <h3>No reports yet</h3>
-        <p>Surveys conducted on your behalf will appear here as soon as the FieldPulse team assigns them to your organisation.</p>
+        <p>Surveys conducted on your behalf will appear here as soon as the FieldSense team assigns them to your organisation.</p>
       </div> : <div className="card-grid">
         {surveys.map((s, i) => {
           const status = s.archived ? 'Archived' : s.closed ? 'Closed' : 'Collecting';

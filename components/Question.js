@@ -50,6 +50,7 @@ export default function Question({ q, name, value, onChange, autoFocus }) {
   </div>;
   return <fieldset className="tf-question">
     <legend className="tf-question-text">{q.text}{req && <span className="tf-required" aria-hidden="true">*</span>}</legend>
+    {q.hint&&<p className="tf-hint">{q.hint}</p>}
     {body}
   </fieldset>;
 }

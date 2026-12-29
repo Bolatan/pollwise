@@ -1,4 +1,4 @@
-# FieldPulse research workspace
+# FieldSense research workspace
 
 Open **Research** in the header. The new workspace uses the existing Next.js Pages Router, Express routes, MongoDB, company-scoped client portal, survey editor, mail, reporting and billing. No Cloudinary, Redis, or other media/queue storage service is required. Media stays in the existing MongoDB StoredFile collection; browser IndexedDB is used only for unsent field interviews.
 

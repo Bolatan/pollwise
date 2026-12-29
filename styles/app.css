@@ -1,4 +1,4 @@
-/* FieldPulse design system — layout and visual language inspired by typeform.com */
+/* FieldSense design system — layout and visual language inspired by typeform.com */
 
 :root {
   --ink: #10231f;
@@ -2691,3 +2691,8 @@ input[type="radio"] {
 
 @media (max-width: 960px) { .site-header .header-nav { display: flex; } }
 @media print { .site-header { display: none; } }
+
+/* FieldSense: square action controls, including mobile and interview controls. */
+button, .btn, .header-icon, input[type="button"], input[type="submit"], input[type="reset"], [role="button"], .tf-option, .tf-scale {
+  border-radius: 0 !important;
+}
