@@ -1,5 +1,5 @@
 import Capture from './Capture';
-import { choices } from '../lib/logic';
+import { choices, displayOptions } from '../lib/logic';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const letterAt = i => LETTERS[i] || String(i + 1);
@@ -10,7 +10,7 @@ export default function Question({ q, name, value, onChange, autoFocus }) {
   if (q.type === 'long') body = <textarea className="tf-input tf-textarea" aria-label={q.text} aria-required={req || undefined} maxLength="2000" autoFocus={autoFocus} value={value || ''} onChange={e => onChange(e.target.value)} />;
   else if (['text', 'date'].includes(q.type)) body = <input className="tf-input" type={q.type} aria-label={q.text} aria-required={req || undefined} maxLength={q.type === 'text' ? '2000' : undefined} autoFocus={autoFocus} value={value || ''} onChange={e => onChange(e.target.value)} />;
   else if (q.type === 'dropdown') body = <select className="tf-input tf-select" aria-label={q.text} aria-required={req || undefined} autoFocus={autoFocus} value={value || ''} onChange={e => onChange(e.target.value)}>
-    <option value="">Choose one…</option>{q.options.map(o => <option key={o}>{o}</option>)}
+    <option value="">Choose one…</option>{displayOptions(q).map(o => <option key={o}>{o}</option>)}
   </select>;
   else if (q.type === 'matrix') body = <div className="tf-matrix">{q.rows.map((row, r) => <label className="tf-matrix-row" key={row}>
     <span>{row}</span>
@@ -37,7 +37,7 @@ export default function Question({ q, name, value, onChange, autoFocus }) {
     </label>)}
   </div>;
   else body = <div className="tf-options" role={q.type === 'single' ? 'radiogroup' : 'group'} aria-label={q.text}>
-    {choices(q).map((o, n) => {
+    {displayOptions(q).map((o, n) => {
       const multi = q.type === 'multi';
       const checked = multi ? list.includes(o) : value === o;
       return <label className={`tf-option ${checked ? 'is-checked' : ''}`} key={o}>
