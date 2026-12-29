@@ -89,7 +89,7 @@ export default function Landing({ onSubmit, error, notice, signedIn }) {
           </ul>
         </div>
         <div className="auth-card">
-          <h3>Sign in to FieldPulse</h3>
+          <h3>Sign in to FieldSense</h3>
           <p className="card-sub">Enter your work email and password. First time here? Open the setup link in your invitation email.</p>
           <form onSubmit={onSubmit} className="auth-form">
             <label className="field">

@@ -1,5 +1,6 @@
 import { TEMPLATES } from '../lib/templates';
 import { TYPES, hasOptions, canSkip } from '../lib/logic';
+import { constraintTypes } from '../lib/field-rules';
 import Preview from './Preview';
 import { IconGrip } from './Icons';
 
@@ -16,6 +17,7 @@ export default function SurveyBuilder({ builder, clients = [], error, previewQue
     </div>
     <form onSubmit={create} className="builder-form">
       {builder.projectFields}
+      {builder.datasetFields}
       <div className="builder-top">
         <label className="field">
           <span className="field-label">Start from a template</span>
@@ -67,6 +69,9 @@ export default function SurveyBuilder({ builder, clients = [], error, previewQue
             <input type="checkbox" checked={q.required} onChange={e => edit(i, 'required', e.target.checked)} />
             <span>Required</span>
           </label>
+          <details className="skip-box"><summary>Validation and collection audit</summary><div className="field-grid"><label className="field"><span className="field-label">Interviewer hint</span><input maxLength={500} value={q.hint||''} onChange={e=>edit(i,'hint',e.target.value)}/></label>
+          {(constraintTypes[q.type]||[]).map((key,index)=><label className="field" key={key}><span className="field-label">{index===0?'Minimum':'Maximum'} {q.type==='multi'?'choices':q.type==='number'?'value':'characters'}</span><input type="number" step={q.type==='number'?'any':'1'} value={q[key]??''} onChange={e=>edit(i,key,e.target.value)}/></label>)}
+          <label className="field"><span className="field-label">Minimum time (seconds; flags only)</span><input type="number" min="0" max="3600" value={q.minSeconds??''} onChange={e=>edit(i,'minSeconds',e.target.value)}/></label></div><p className="field-hint">Only configured questions are timed following respondent consent. Timing flags are advisory, not proof of fraud.</p></details>
           {canSkip(q.type) && i < qs.length - 1 && <div className="skip-box">
             <p className="field-label">Skip logic</p>
             <div className="field-grid">

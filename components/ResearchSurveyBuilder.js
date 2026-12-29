@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import SurveyBuilder from './SurveyBuilder';
 import { api } from '../lib/api';
+import { datasetChoices } from '../lib/dataset';
 import { TEMPLATES } from '../lib/templates';
 import { blank, fromStored, noSkip, prepare } from '../lib/survey-builder-state';
 
@@ -10,6 +11,10 @@ export default function ResearchSurveyBuilder({projects,bank,editingId,onCancelE
   const [preview,setPreview]=useState(false),[drag,setDrag]=useState(null),[closesAt,setCloses]=useState(''),[limit,setLimit]=useState('');
   const [error,setError]=useState(''),[saved,setSaved]=useState(null),[editing,setEditing]=useState(null),[saving,setSaving]=useState(false);
   const inFlight=useRef(false);
+  const [datasets,setDatasets]=useState([]),[dataset,setDataset]=useState(null),[column,setColumn]=useState('');
+  const selectedProject=editing?projects.find(p=>p.name===editing.project)?._id:projectId;
+  useEffect(()=>{let active=true;setDataset(null);setColumn('');setDatasets([]);if(selectedProject)api('research/datasets').then(d=>{if(active)setDatasets(d.datasets.filter(x=>x.project===selectedProject));}).catch(()=>{});return()=>{active=false;};},[selectedProject]);
+  const addChoices=()=>{try{const options=datasetChoices(dataset.rows,Number(column));setQs(old=>{if(old.length>=50)return old;return [...old,{...blank(),type:'dropdown',text:dataset.columns[Number(column)],options:options.join(', ')}];});setError('');}catch(e){setError(e.message);}};
   const reset=()=>{setTitle('');setQs([blank()]);setPreview(false);setCloses('');setLimit('');setEditing(null);setError('');setDrag(null);};
   useEffect(()=>{
     let current=true;
@@ -54,6 +59,7 @@ export default function ResearchSurveyBuilder({projects,bank,editingId,onCancelE
     onChangeType:(i,type)=>setQs(old=>old.map((q,n)=>n===i?{...q,type,skipIf:'',skipTo:''}:q)),
     onTemplate:name=>{if(name==='blank'){setQs([blank()]);if(!editing)setTitle('');}else{setQs(TEMPLATES[name].map(q=>({...q})));if(!editing)setTitle(name);}setPreview(false);},
     onCancel:()=>{reset();onCancelEdit();},saving,hideMetadata:Boolean(editing),submitLabel:editing?'Save question changes':'Create linked survey',
+    datasetFields:datasets.length>0&&<details className="skip-box"><summary>Add choices from a reference dataset</summary><div className="field-grid"><label className="field"><span className="field-label">Dataset</span><select value={dataset?._id||''} onChange={async e=>{const id=e.target.value;setDataset(null);setColumn('');if(id)try{const d=await api('research/datasets/'+id);if(d.project===selectedProject)setDataset(d);}catch(x){setError(x.message);}}}><option value="">Choose dataset</option>{datasets.map(d=><option key={d._id} value={d._id}>{d.name}</option>)}</select></label>{dataset&&<label className="field"><span className="field-label">Choice column</span><select value={column} onChange={e=>setColumn(e.target.value)}><option value="">Choose column</option>{dataset.columns.map((v,i)=><option value={i} key={i}>{v}</option>)}</select></label>}</div><button type="button" className="btn btn-outline btn-sm" disabled={!dataset||column===''||qs.length>=50} onClick={addChoices}>Add dropdown question</button><p>Options are copied into the questionnaire version; editing the dataset does not change published questions.</p></details>,
     projectFields:editing?<p className="notice">Editing {editing.title}. Project: {editing.project||'Not linked'}. Existing project and consent settings are preserved.</p>:<>
       <label className="field"><span className="field-label">Research project</span><select required value={projectId} onChange={e=>setProjectId(e.target.value)} disabled={saving}><option value="">Select research project…</option>{projects.map(p=><option value={p._id} key={p._id}>{p.name}</option>)}</select></label>
       {!projects.length&&<p>Create a research project before creating its survey.</p>}

@@ -5,8 +5,8 @@ import { api } from '../lib/api';
 export default function Brand({ href = '/' }) {
   const [name, setName] = useState('');
   useEffect(() => { api('brand').then(d => setName(d.name)).catch(() => {}); }, []);
-  return <Link href={href} className="brand" aria-label={`${name || 'FieldPulse'} home`}>
+  return <Link href={href} className="brand" aria-label={`${name || 'FieldSense'} home`}>
     <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-    <span className="brand-word">{name || 'fieldpulse'}</span>
+    <span className="brand-word">{name || 'FieldSense'}</span>
   </Link>;
 }

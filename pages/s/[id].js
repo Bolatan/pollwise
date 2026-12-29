@@ -9,6 +9,7 @@ import Results from '../../components/Results';
 import Question from '../../components/Question';
 import Brand from '../../components/Brand';
 import { IconArrowLeft, IconArrowRight } from '../../components/Icons';
+import { answerConstraint } from '../../lib/field-rules';
 import { visible } from '../../lib/logic';
 import LocationFields from '../../components/LocationFields';
 import { captureGps, GPS_ERRORS } from '../../lib/gps';
@@ -43,7 +44,7 @@ function Gate({ eyebrow, title, note, children }) {
 }
 
 export default function Survey() {
-  const { query: { id, results }, isReady } = useRouter();
+  const { query: { id, results, caseId }, isReady } = useRouter();
   const [data, setData] = useState(null), [error, setError] = useState(null), [values, setValues] = useState([]);
   const [qError, setQError] = useState(''), [done, setDone] = useState(false), [who, setWho] = useState('');
   const [phase, setPhase] = useState('intro'), [cur, setCur] = useState(0), [busy, setBusy] = useState(false);
@@ -51,17 +52,19 @@ export default function Survey() {
   const [consent,setConsent]=useState(false), [location,setLocation]=useState({state:'',lga:'',ward:''}), [queued,setQueued]=useState(false), [gps,setGps]=useState(null);
   const [gpsConsent,setGpsConsent]=useState(false), [gpsStatus,setGpsStatus]=useState(''), [gpsBusy,setGpsBusy]=useState(false);
   const gpsAttempt=useRef(0);
-  const started=useRef(null),submission=useRef(null);
+  const started=useRef(null),submission=useRef(null),times=useRef([]),visit=useRef(null);
+  const recordTiming=()=>{if(visit.current){const {index,start}=visit.current;times.current[index]=(times.current[index]||0)+(performance.now()-start)/1000;visit.current=null;}};
+  useEffect(()=>{if(phase==='question'&&consent&&!done){visit.current={index:cur,start:performance.now()};}else visit.current=null;},[phase,cur,consent,done]);
   useEffect(() => {
     if (!isReady) return;
-    gpsAttempt.current++;setConsent(false);setLocation({state:'',lga:'',ward:''});setQueued(false);setGps(null);setGpsConsent(false);setGpsStatus('');setGpsBusy(false);started.current=null;submission.current=null;setData(null); setError(null); setQError(''); setDone(false); setPhase('intro'); setCur(0); setValues([]); setWho('');
-    const load = () => api(`${results ? 'results' : 'interview'}/${id}`)
+    gpsAttempt.current++;setConsent(false);setLocation({state:'',lga:'',ward:''});setQueued(false);setGps(null);setGpsConsent(false);setGpsStatus('');setGpsBusy(false);started.current=null;submission.current=null;times.current=[];visit.current=null;setData(null); setError(null); setQError(''); setDone(false); setPhase('intro'); setCur(0); setValues([]); setWho('');
+    const load = () => api(`${results ? 'results' : 'interview'}/${id}${!results&&caseId?'?caseId='+encodeURIComponent(caseId):''}`)
       .then(d => { setData(d); setError(null); })
       .catch(e => setError({ message: e.message, status: e.status }));
     load();
     if (results) { const t = setInterval(load, 5000); return () => {clearInterval(t);gpsAttempt.current++;}; }
     return () => {gpsAttempt.current++;};
-  }, [isReady, id, results]);
+  }, [isReady, id, results, caseId]);
 
   const questions = data?.questions || [];
   const shown = data && !results ? visible(questions, values) : [];
@@ -79,7 +82,7 @@ export default function Survey() {
     setBusy(true);
     try {
       submission.current ||= crypto.randomUUID();
-      const result=await send(id, { values, who, interviewerId:data.interviewerId, questionnaireVersion:data.questionnaireVersion, consent, ...location, gpsConsent:gpsConsent&&Boolean(gps),gps:gpsConsent?gps:null, duration:Math.round((Date.now()-(started.current||Date.now()))/1000), uid:submission.current });
+      const result=await send(id, { values, who, caseId:data.case?._id, questionTimes:consent?times.current:undefined, interviewerId:data.interviewerId, questionnaireVersion:data.questionnaireVersion, consent, ...location, gpsConsent:gpsConsent&&Boolean(gps),gps:gpsConsent?gps:null, duration:Math.round((Date.now()-(started.current||Date.now()))/1000), uid:submission.current });
       setQueued(result.queued);
       setDone(true);
     } catch (x) { setQError(x.message); }
@@ -93,7 +96,7 @@ export default function Survey() {
   const cancelGps = () => {gpsAttempt.current++;setGpsBusy(false);setGpsStatus('');};
   const clearGps = () => {cancelGps();setGps(null);};
   const changeGpsConsent = checked => {setGpsConsent(checked);if(!checked)clearGps();};
-  const changeConsent = checked => {setConsent(checked);if(!checked){setGpsConsent(false);clearGps();}};
+  const changeConsent = checked => {setConsent(checked);if(!checked){times.current=[];visit.current=null;setGpsConsent(false);clearGps();}};
   const getGps = async () => {
     if (!gpsConsent || (data.consentRequired && !consent) || gpsBusy) return;
     const attempt=++gpsAttempt.current;
@@ -119,14 +122,17 @@ export default function Survey() {
   };
   const advance = () => {
     if (busy || !data) return;
+    if(q&&answerConstraint(q,values[cur])){setQError(answerConstraint(q,values[cur]));return;}
     if (q && q.required && !isAnswered(q, values[cur])) { setQError(requiredMessage(q)); return; }
     setQError('');
+    recordTiming();
     const fresh = visible(questions, values);
     const next = fresh.findIndex((s, i) => s && i > cur);
     if (next === -1) { submit(); return; }
     setCur(next);
   };
   const back = () => {
+    recordTiming();
     setQError('');
     if (cur === 0) { setPhase(data.identified ? 'who' : 'intro'); return; }
     let prev = -1;
@@ -155,16 +161,16 @@ export default function Survey() {
     if (!error) return <div className="tf-fallback"><p role="status">Loading…</p></div>;
     if (error.status === 401) return <Gate eyebrow="Sign in required"
       title={results ? 'Sign in to view this report.' : 'Interviews are conducted by field agents and admins.'}
-      note="Sign in with your FieldPulse account to continue. Accounts are created by your administrator.">
+      note="Sign in with your FieldSense account to continue. Accounts are created by your administrator.">
       <Link href="/#signin" className="btn tf-ok" onClick={rememberNext}>Sign in <IconArrowRight /></Link>
     </Gate>;
     if (error.status === 403 && /field agents|admins/i.test(error.message)) return <Gate eyebrow="Restricted" title="Only field agents and admins can conduct interviews."
       note="Your account cannot open this survey as an interviewer. Corporate clients read the studies conducted on their behalf from their reports portal.">
       <Link href="/" className="btn tf-ok">Go to your workspace <IconArrowRight /></Link>
     </Gate>;
-    return <Gate eyebrow="FieldPulse" title={error.message || 'This page is unavailable.'}
+    return <Gate eyebrow="FieldSense" title={error.message || 'This page is unavailable.'}
       note="If you followed an old link, ask your administrator for an up-to-date one.">
-      <Link href="/" className="btn tf-ok">Back to FieldPulse</Link>
+      <Link href="/" className="btn tf-ok">Back to FieldSense</Link>
     </Gate>;
   }
 
@@ -208,7 +214,7 @@ export default function Survey() {
       <div className="tf-stage tf-done">
         <p className="tf-eyebrow">Interview recorded</p>
         <h1 className="tf-title">{data.thanks || 'Thank you. The response was recorded.'}</h1>
-        <p className="tf-note">{queued ? "Saved on this device; waiting for connection. " : "Submitted to FieldPulse. "}The answers are recorded against your agent account{data.interviewer ? ` (${data.interviewer})` : ''}, ready for the report.</p>
+        <p className="tf-note">{queued ? "Saved on this device; waiting for connection. " : "Submitted to FieldSense. "}The answers are recorded against your agent account{data.interviewer ? ` (${data.interviewer})` : ''}, ready for the report.</p>
         <div className="tf-actions">
           <Link href="/" className="btn tf-ok">Back to your workspace <IconArrowRight /></Link>
         </div>
@@ -228,7 +234,7 @@ export default function Survey() {
         <span style={{ width: progress + '%' }} />
       </div>
       <div className="tf-topbar-inner">
-        <Brand />
+        <Brand />{data.case&&<span>Case {data.case.reference}</span>}
         <span className="tf-step-count">
           {phase === 'question' ? `${position} of ${remaining}` : phase === 'who' ? 'Respondent' : `${remaining} ${remaining === 1 ? 'question' : 'questions'}`}
         </span>
@@ -249,7 +255,7 @@ export default function Survey() {
         {qError && <p className="tf-error" role="alert">{qError}</p>}
         <div className="tf-actions">
           <LocationFields value={location} onChange={setLocation}/>
-          {data.consentRequired&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>changeConsent(e.target.checked)}/> Respondent has given informed consent.</label>}
+          {(data.consentRequired||questions.some(q=>q.minSeconds>0))&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>changeConsent(e.target.checked)}/> Respondent has given informed consent{questions.some(q=>q.minSeconds>0)?', including question timing for quality assurance':''}.</label>}
           <label className="check"><input type="checkbox" checked={gpsConsent} disabled={data.consentRequired&&!consent} onChange={e=>changeGpsConsent(e.target.checked)}/> Respondent agrees to optional GPS recording.</label>
           <div className="form-row">
             {gps?<button type="button" className="btn btn-outline" onClick={clearGps}>Remove captured location</button>:<button type="button" className="btn btn-outline" disabled={!gpsConsent||gpsBusy||(data.consentRequired&&!consent)} onClick={getGps}>Capture GPS</button>}

@@ -2,6 +2,9 @@ import { interviewLocation } from '../../lib/nigeria-geography';
 import { validGps } from '../../lib/gps';
 import { encryptMedia } from '../../lib/media-crypto';
 import research from '../../lib/research';
+import collection from '../../lib/collection';
+import { normalizeQuestionRules, answerConstraint, questionAudit } from '../../lib/field-rules';
+import { resolveInterviewCase } from '../../lib/collection';
 import { approvedFilter, interviewFlags } from '../../lib/research-policy';
 import suite from '../../lib/suite';
 import { workbook } from '../../lib/report';
@@ -10,7 +13,7 @@ import rounds from '../../lib/rounds';
 import { deck } from '../../lib/deck';
 import plus from '../../lib/plus';
 import { ErrorLog } from '../../lib/db';
-import { StoredFile } from '../../lib/db';
+import { ResearchCase, StoredFile } from '../../lib/db';
 import assign from '../../lib/assign';
 import { isAssigned } from '../../lib/roles';
 import express from 'express';
@@ -92,7 +95,7 @@ app.post('/api/activate', wrap(async (req, res) => {
 }));
 app.post('/api/forgot', wrap(async (req, res) => {
   const user = await User.findOne({ email: emailOf(req) });
-  if (user) await issue(user, 'reset', 1, 'Reset your FieldPulse password').catch(e => console.error(e));
+  if (user) await issue(user, 'reset', 1, 'Reset your FieldSense password').catch(e => console.error(e));
   res.json({ message: 'If that email has an account, a reset link is on its way.' });
 }));
 app.post('/api/reset', wrap(async (req, res) => {
@@ -162,9 +165,10 @@ app.get('/api/surveys', auth, wrap(async (req, res) => {
   fail(res, 403, 'This account has no role assigned. Contact your administrator.');
 }));
 app.post('/api/surveys', auth, staff, wrap(async (req, res) => {
-  const { title, questions, closesAt, limit, client } = req.body;
+  let { title, questions, closesAt, limit, client } = req.body;
   if (!title || !Array.isArray(questions) || !questions.length || questions.length > 50) return fail(res, 400, 'Add a title and 1 to 50 questions');
   if (questions.some(q => !q.text || (q.type === 'matrix' && !q.rows?.length) || (hasOptions(q.type) && !(q.options?.length > 1)))) return fail(res, 400, 'Each question needs text; choice questions need 2+ options');
+  try{questions=normalizeQuestionRules(questions);}catch(e){return fail(res,400,e.message);}
   let fields;
   if ('projectId' in req.body) {
     const linked=await linkedSurveyFields({Project,Company},req.body.projectId,req.body.qaRequired);
@@ -184,6 +188,7 @@ app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
   if (!s) return fail(res, 404, 'Not found');
   await Audit.create({ user: req.user.email, action: 'delete survey', survey: s._id });
   await Answer.deleteMany({ survey: s._id });
+  await ResearchCase.updateMany({surveys:s._id},{$pull:{surveys:s._id}});
   await StoredFile.deleteMany({ survey: s._id });
   await Invite.deleteMany({ survey: s._id });
   res.json({ ok: true });
@@ -195,7 +200,8 @@ app.get('/api/interview/:id', auth, wrap(async (req, res) => {
   const s = await Survey.findById(req.params.id);
   if (!s || !isAssigned(req.user, s)) return fail(res, 404, 'Survey not found');
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
-  res.json({ title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
+  let linkedCase; try{linkedCase=await resolveInterviewCase(req,s,req.query.caseId);}catch(e){return fail(res,404,e.message);}
+  res.json({ case:linkedCase, title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
 }));
 app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
@@ -209,6 +215,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (req.body.interviewerId && req.body.interviewerId !== req.uid) return fail(res,403,'Interview belongs to another account');
   if (s.consentRequired && req.body.consent!==true) return fail(res,400,'Respondent consent required');
   if (req.body.questionnaireVersion && Number(req.body.questionnaireVersion)!==(s.questionnaireVersion||1)) return fail(res,409,'Questionnaire changed; contact your supervisor');
+  let linkedCase;try{linkedCase=await resolveInterviewCase(req,s,req.body.caseId);}catch(e){return fail(res,404,e.message);}
   const input = Array.isArray(req.body.values) ? req.body.values : [];
   const values = s.questions.map((q, i) => {
     const v = input[i];
@@ -226,6 +233,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const shown = visible(s.questions, values);
   for (const [i, q] of s.questions.entries()) {
     if (!shown[i]) values[i] = '';
+    else if(answerConstraint(q,values[i]))return fail(res,400,`${q.text}: ${answerConstraint(q,values[i])}`);
     else if (q.required && (values[i] === '' || values[i].length === 0 || (q.type === 'matrix' && values[i].some(x => !x)))) return fail(res, 400, `Please answer: ${q.text}`);
   }
   const who = s.identified ? String(req.body.who || '').trim().slice(0, 200) : undefined;
@@ -246,7 +254,8 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   }
   const duration=Number(req.body.duration);
   const gps=req.body.gps, storeGps=req.body.gpsConsent===true&&validGps(gps);
-  await Answer.create({ ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true, ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:interviewFlags(duration,values)}:{}) });
+  const audit=req.body.consent===true?questionAudit(s.questions,shown,req.body.questionTimes):{entries:[],flags:[]};
+  await Answer.create({ caseId:linkedCase?._id, questionAudit:audit.entries, ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true, ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...audit.flags]}:{}) });
   } catch(e) {
     await Survey.updateOne({_id:s._id},{$inc:{count:-1}});
     await StoredFile.deleteMany({_id:{$in:createdFiles}});
@@ -293,6 +302,7 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
   res.attachment('results.csv').send('\ufeff' + table.map(r => r.map(cell).join(',')).join('\r\n'));
 }));
 research(app,{wrap,auth,fail});
+collection(app,{wrap,auth,fail,staff});
 org(app, { wrap, auth, staff });
 suite(app, { wrap, auth, staff });
 team(app, { wrap, auth, fail, staff });

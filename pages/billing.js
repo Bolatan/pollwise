@@ -22,13 +22,13 @@ export default function Billing() {
       <div>
         <p className="eyebrow">Billing</p>
         <h1>Your workspace plan</h1>
-        <p className="lead">Platform admins can extend their workspace plan here. Client reports and field interviews are included with the account FieldPulse provisions.</p>
+        <p className="lead">Platform admins can extend their workspace plan here. Client reports and field interviews are included with the account FieldSense provisions.</p>
       </div>
     </header>
     {message && <p role="status" className="notice">{message}</p>}
     {me && !staff && <section className="card" aria-labelledby="plan-note-title">
-      <h2 id="plan-note-title">Plans are handled by FieldPulse</h2>
-      <p className="card-sub">Your account was set up by your organisation&apos;s platform admin, so there is nothing to buy here. Contact your FieldPulse account manager for changes.</p>
+      <h2 id="plan-note-title">Plans are handled by FieldSense</h2>
+      <p className="card-sub">Your account was set up by your organisation&apos;s platform admin, so there is nothing to buy here. Contact your FieldSense account manager for changes.</p>
     </section>}
     {plan && <div className="stack mt-md">
       <section className="card" aria-labelledby="plan-title">

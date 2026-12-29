@@ -23,7 +23,7 @@ export default function SiteFooter({ signedIn }) {
       </div>
     </div>
     <div className="footer-bottom">
-      <p>© {new Date().getFullYear()} FieldPulse · Accounts are provisioned by platform admins</p>
+      <p>© {new Date().getFullYear()} FieldSense · Accounts are provisioned by platform admins</p>
       <p>Powered by <a href="https://opensourcenet.com.ng" target="_blank" rel="noopener noreferrer">techtrends</a></p>
     </div>
   </footer>;

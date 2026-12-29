@@ -11,7 +11,7 @@ export default function Extras({ show }) {
   };
   return <>
     <p role="status">{msg}</p>
-    {show === 'site' && <form className="card" onSubmit={send('brand', 'PATCH')}><h3>Platform settings</h3><label className="field">Site name<input name="name" maxLength="40" placeholder="fieldpulse" /></label><button className="btn btn-sm">Save</button></form>}
+    {show === 'site' && <form className="card" onSubmit={send('brand', 'PATCH')}><h3>Platform settings</h3><label className="field">Site name<input name="name" maxLength="40" placeholder="fieldsense" /></label><button className="btn btn-sm">Save</button></form>}
     {show === 'projects' && <><form className="card" onSubmit={send('projects')}><h3>New project</h3><input name="name" required placeholder="Project name" /><input name="description" placeholder="Description" /><button className="btn btn-sm">Add project</button></form>
       {list.map(p => <div className="card" key={p._id}><h3>{p.name}</h3><p>{p.description}</p><button type="button" className="btn btn-outline btn-sm" onClick={() => confirm('Delete project?') && api('projects/' + p._id, null, 'DELETE').then(load)}>Delete</button></div>)}</>}
     {show === 'invite' && <form className="card" onSubmit={send()}><h3>Invite an agent to a team</h3>
