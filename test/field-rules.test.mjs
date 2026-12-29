@@ -26,3 +26,16 @@ test('reference dataset validation and CSV formula safety',()=>{
 });
 
 test('dataset dropdown options are bounded unique snapshots',()=>{assert.deepEqual(datasetChoices([['A'],['A'],['B']],0),['A','B']);assert.throws(()=>datasetChoices([['A,B'],['C']],0));});
+
+import {visible} from '../lib/logic.js';
+test('conditional display respects earlier visible answers and skips hidden required fields',()=>{
+ const qs=normalizeQuestionRules([{type:'single'},{type:'number',relevanceSource:'0',relevanceOp:'eq',relevanceValue:'Yes'},{type:'text',relevanceSource:1,relevanceOp:'gte',relevanceValue:'5'}]);
+ assert.deepEqual(visible(qs,['Yes',6]),[true,true,true]);
+ assert.deepEqual(visible(qs,['No',6]),[true,false,false]);
+ assert.deepEqual(visible(qs,['Yes','']),[true,true,false]);
+ assert.throws(()=>normalizeQuestionRules([{type:'text',relevanceSource:0,relevanceOp:'eq',relevanceValue:'X'}]));
+ assert.throws(()=>normalizeQuestionRules([{type:'text'},{type:'text',relevanceSource:0,relevanceOp:'gte',relevanceValue:'1'}]));
+ const multi=normalizeQuestionRules([{type:'multi'},{type:'text',relevanceSource:0,relevanceOp:'contains',relevanceValue:'A'}]);
+ assert.deepEqual(visible(multi,[['A','B']]),[true,true]);
+ assert.deepEqual(visible(multi,[['B']]),[true,false]);
+});

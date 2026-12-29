@@ -233,6 +233,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const shown = visible(s.questions, values);
   for (const [i, q] of s.questions.entries()) {
     if (!shown[i]) values[i] = '';
+    else if(['number','text','long'].includes(q.type)&&answerConstraint(q,input[i]))return fail(res,400,`${q.text}: ${answerConstraint(q,input[i])}`);
     else if(answerConstraint(q,values[i]))return fail(res,400,`${q.text}: ${answerConstraint(q,values[i])}`);
     else if (q.required && (values[i] === '' || values[i].length === 0 || (q.type === 'matrix' && values[i].some(x => !x)))) return fail(res, 400, `Please answer: ${q.text}`);
   }

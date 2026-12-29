@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/router';
 import {api} from '../lib/api';
@@ -23,7 +23,8 @@ export default function Research(){
  const allowed=sections.filter(([s])=>me&&(isAdmin(me)&&s!=='agent'||!isAdmin(me)&&permitted(me.role,s)));
  const requested=router.query.tab,tab=allowed.some(([s])=>s===requested)?requested:allowed[0]?.[0];
  const data=loaded?.tab===tab?loaded?.data:null;
- const load=async()=>{if(!tab)return;setLoaded({tab,data:await api('research/'+tab)});setAlerts(await api('research/alerts'));};
+ const latestTab=useRef(tab);latestTab.current=tab;
+ const load=async()=>{if(!tab)return;const result=await api('research/'+tab);if(latestTab.current===tab)setLoaded({tab,data:result});setAlerts(await api('research/alerts'));};
  useEffect(()=>{api('me').then(setMe).catch(e=>setError(e.message));},[]);
  useEffect(()=>{setLoaded(null);setError('');setReport(null);setQuery('');setGeoLocation({state:'Lagos',lga:'',ward:''});setEditingSurvey(null);load().catch(e=>setError(e.message));},[tab]);
  useEffect(()=>{if(tab==='design'&&data&&router.asPath.endsWith('#builder'))document.getElementById('builder')?.scrollIntoView();},[tab,data,router.asPath]);
