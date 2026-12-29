@@ -33,6 +33,7 @@ import team, { ensureSuperAdmin, resolveClient } from '../../lib/team';
 import { sha, byToken } from '../../lib/tokens';
 import { roleOf, isAdmin, isSuperAdmin, canInterview, ROLE_LABELS } from '../../lib/roles';
 import { hasOptions, choices, visible } from '../../lib/logic';
+import { publicBlock, checkAnswers } from '../../lib/public-survey';
 
 const isClosed = s => s.archived || (s.opensAt && s.opensAt > new Date()) || (s.closesAt && s.closesAt <= new Date()) || (s.limit && s.count >= s.limit);
 
@@ -191,6 +192,50 @@ app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
   await ResearchCase.updateMany({surveys:s._id},{$pull:{surveys:s._id}});
   await StoredFile.deleteMany({ survey: s._id });
   await Invite.deleteMany({ survey: s._id });
+  res.json({ ok: true });
+}));
+
+// Public self-response: only surveys an admin has switched on.
+app.get('/api/public-link/:id', auth, staff, wrap(async (req, res) => {
+  const s = await Survey.findById(req.params.id);
+  if (!s) return fail(res, 404, 'Not found');
+  res.json({ enabled: Boolean(s.publicLink) });
+}));
+app.put('/api/public-link/:id', auth, staff, wrap(async (req, res) => {
+  const s = await Survey.findById(req.params.id);
+  if (!s) return fail(res, 404, 'Not found');
+  const enabled = req.body.enabled === true;
+  if (enabled && publicBlock(s)) return fail(res, 400, publicBlock(s));
+  await Survey.updateOne({ _id: s._id }, { publicLink: enabled });
+  await Audit.create({ user: req.user.email, action: enabled ? 'enable public link' : 'disable public link', survey: s._id });
+  res.json({ enabled });
+}));
+const publicSurvey = async id => {
+  const s = /^[a-f\d]{24}$/i.test(id) ? await Survey.findById(id) : null;
+  if (!s?.publicLink || s.suspended || isClosed(s) || publicBlock(s)) return null;
+  if (s.project && await Project.exists({ name: s.project, company: { $ne: null }, status: { $nin: ['pilot', 'active'] } })) return null;
+  return s;
+};
+app.get('/api/public/:id', wrap(async (req, res) => {
+  const s = await publicSurvey(req.params.id);
+  if (!s) return fail(res, 404, 'This survey is not available');
+  res.json({ title: s.title, description: s.description, thanks: s.thanks, questions: s.questions, version: s.questionnaireVersion || 1 });
+}));
+app.post('/api/public/:id', wrap(async (req, res) => {
+  const s = await publicSurvey(req.params.id);
+  if (!s) return fail(res, 404, 'This survey is not available');
+  if (req.body.consent !== true) return fail(res, 400, 'Consent is required');
+  if (req.body.version !== (s.questionnaireVersion || 1)) return fail(res, 409, 'This survey has changed. Reload the page.');
+  const { values, error } = checkAnswers(s.questions, req.body.values);
+  if (error) return fail(res, 400, error);
+  const open = await Survey.findOneAndUpdate({ _id: s._id, publicLink: true, $or: [{ limit: null }, { $expr: { $lt: ['$count', '$limit'] } }] }, { $inc: { count: 1 } });
+  if (!open) return fail(res, 403, 'This survey is closed');
+  try {
+    await Answer.create({ survey: s._id, values, consent: true, questionnaireVersion: s.questionnaireVersion || 1, ...(s.qaRequired ? { qaStatus: 'pending' } : {}) });
+  } catch (e) {
+    await Survey.updateOne({ _id: s._id }, { $inc: { count: -1 } });
+    throw e;
+  }
   res.json({ ok: true });
 }));
 

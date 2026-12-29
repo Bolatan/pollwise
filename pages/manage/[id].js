@@ -1,3 +1,4 @@
+import PublicLink from '../../components/PublicLink';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
@@ -84,6 +85,7 @@ export default function Manage() {
         </form>
       </section>
 
+      <PublicLink id={id} />
       <section className="card" aria-labelledby="sharing-title">
         <div className="card-head">
           <div>
