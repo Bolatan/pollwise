@@ -11,6 +11,7 @@ import Brand from '../../components/Brand';
 import { IconArrowLeft, IconArrowRight } from '../../components/Icons';
 import { answerConstraint } from '../../lib/field-rules';
 import { visible } from '../../lib/logic';
+import { draftKey, readDraft, saveDraft, removeDraft } from '../../lib/drafts';
 import LocationFields from '../../components/LocationFields';
 import { captureGps, GPS_ERRORS } from '../../lib/gps';
 
@@ -73,6 +74,20 @@ export default function Survey() {
   const position = shown.slice(0, cur + 1).filter(Boolean).length;
   const q = questions[cur];
 
+  const [draft,setDraft]=useState(null);
+  const key = data?.interviewerId && !results ? draftKey(data.interviewerId, id, caseId) : null;
+  useEffect(() => { setDraft(key ? readDraft(key, data.questionnaireVersion) : null); }, [data]);
+  useEffect(() => {
+    if (!key) return;
+    if (done) { removeDraft(key); return; }
+    if (phase !== 'question' || (data.consentRequired && !consent) || !values.some(v => v != null && v !== '')) return;
+    saveDraft(key, { version: data.questionnaireVersion, values, who, consent, location, cur, uid: submission.current ||= crypto.randomUUID(), elapsed: Date.now() - (started.current || Date.now()), times: times.current });
+  }, [key, phase, values, who, consent, location, cur, done]);
+  const resume = () => {
+    setValues(draft.values); setWho(draft.who); setConsent(draft.consent); setLocation(draft.location); setCur(draft.cur);
+    submission.current = draft.uid; started.current = Date.now() - draft.elapsed; times.current = Array.from(draft.times, t => t ?? undefined);
+    setDraft(null); setQError(''); setPhase('question');
+  };
   const set = (i, v) => {
     setQError('');
     setValues(old => { const next = [...old]; next[i] = v; return next; });
@@ -244,6 +259,11 @@ export default function Survey() {
 
     <div className="tf-main">
       {phase === 'intro' && <div className="tf-stage tf-intro" key="intro">
+        {draft && <div role="status">
+          <p>An unfinished interview from {new Date(draft.at).toLocaleString()} is saved on this device. Photos, recordings, files and GPS need to be captured again.</p>
+          <button type="button" className="btn btn-sm" onClick={resume}>Resume</button>{' '}
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => { removeDraft(key); setDraft(null); }}>Discard</button>
+        </div>}
         {data.logo && <img className="tf-logo" src={data.logo} alt="Logo" />}
         <div>
           <p className="tf-eyebrow">Field interview</p>

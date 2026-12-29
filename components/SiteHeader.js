@@ -1,3 +1,4 @@
+import { clearDrafts } from '../lib/drafts';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import Brand from './Brand';
@@ -13,7 +14,7 @@ export default function SiteHeader({ signedIn, me }) {
     if (interviewing && e.target.closest('a, button') && !confirm('Leave this interview? Unsaved answers will be lost.')) { e.preventDefault(); e.stopPropagation(); }
   };
   const signOut = async () => {
-    try { await api('logout', {}); location.assign('/'); } catch { alert('Could not sign out. Please try again.'); }
+    try { await api('logout', {}); clearDrafts(); location.assign('/'); } catch { alert('Could not sign out. Please try again.'); }
   };
   return <header className="site-header" onClickCapture={guard}>
     <div className="site-header-inner">
