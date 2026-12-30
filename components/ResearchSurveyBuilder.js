@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import FormInterchange from './FormInterchange';
 import SurveyBuilder from './SurveyBuilder';
 import { api } from '../lib/api';
 import { datasetChoices } from '../lib/dataset';
@@ -68,6 +69,7 @@ export default function ResearchSurveyBuilder({projects,bank,editingId,onCancelE
     </>
   };
   return <div>
+    <FormInterchange questions={qs.map(prepare)} onImport={list=>{setQs(list.map(fromStored));setPreview(false);}}/>
     {saved&&<p role="status" className="notice">Saved {saved.title}{saved.project?' — '+saved.project:''}. <Link href={'/manage/'+saved._id}>Open settings</Link> or continue to Field operations.</p>}
     {editingId&&!editing?<div id="builder"><p role="status">{saving?'Loading survey…':error||'Survey unavailable.'}</p><button type="button" className="btn btn-outline" onClick={()=>{reset();onCancelEdit();setSaving(false);}}>Cancel editing</button></div>:<SurveyBuilder builder={builder} error={error} previewQuestions={qs.map(prepare)}/>}
   </div>;

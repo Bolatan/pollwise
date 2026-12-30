@@ -1,6 +1,8 @@
 import { interviewLocation } from '../../lib/nigeria-geography';
 import { validGps } from '../../lib/gps';
 import { encryptMedia } from '../../lib/media-crypto';
+import advancedResearch from '../../lib/advanced-research';
+import {advisoryFlags} from '../../lib/quality';
 import research from '../../lib/research';
 import collection from '../../lib/collection';
 import { normalizeQuestionRules, answerConstraint, questionAudit } from '../../lib/field-rules';
@@ -13,7 +15,7 @@ import rounds from '../../lib/rounds';
 import { deck } from '../../lib/deck';
 import plus from '../../lib/plus';
 import { ErrorLog } from '../../lib/db';
-import { ResearchCase, StoredFile } from '../../lib/db';
+import { ResearchCase, StoredFile, BackCheck, SavedView } from '../../lib/db';
 import assign from '../../lib/assign';
 import { isAssigned } from '../../lib/roles';
 import express from 'express';
@@ -32,7 +34,7 @@ import extra from '../../lib/extra';
 import team, { ensureSuperAdmin, resolveClient } from '../../lib/team';
 import { sha, byToken } from '../../lib/tokens';
 import { roleOf, isAdmin, isSuperAdmin, canInterview, ROLE_LABELS } from '../../lib/roles';
-import { hasOptions, choices, visible } from '../../lib/logic';
+import { hasOptions, choices, visible, resolveAnswers } from '../../lib/logic';
 import { cleanRepeat } from '../../lib/repeat';
 import { publicBlock, checkAnswers, publicLookup, publicPath, publicAvailability, reservationFilter, validSubmissionId, publicPayload, consentText, consentVersion } from '../../lib/public-survey';
 
@@ -190,6 +192,7 @@ app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
   if (!s) return fail(res, 404, 'Not found');
   await Audit.create({ user: req.user.email, action: 'delete survey', survey: s._id });
   await Answer.deleteMany({ survey: s._id });
+  await BackCheck.deleteMany({survey:s._id});await SavedView.deleteMany({survey:s._id});
   await ResearchCase.updateMany({surveys:s._id},{$pull:{surveys:s._id}});
   await StoredFile.deleteMany({ survey: s._id });
   await Invite.deleteMany({ survey: s._id });
@@ -248,7 +251,7 @@ app.post('/api/public/:id', publicHeaders, wrap(async (req,res)=>{
   try{
     // No account, agent, location, or IP is attached to public answers.
     const duration=typeof req.body.duration==='number'&&Number.isFinite(req.body.duration)&&req.body.duration>=0&&req.body.duration<=86400?Math.round(req.body.duration):undefined;
-    await Answer.create({_id:answerId,survey:s._id,source:'public',uid,values,consent:true,consentAt:new Date(),consentText:consentText(s),duration,questionnaireVersion:s.questionnaireVersion||1,...(s.qaRequired?{qaStatus:'pending',qaFlags:interviewFlags(duration,values)}:{})});
+    await Answer.create({_id:answerId,survey:s._id,source:'public',uid,values,consent:true,consentAt:new Date(),consentText:consentText(s),duration,questionnaireVersion:s.questionnaireVersion||1,...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...advisoryFlags(s.questions,values)]}:{})});
   }catch(e){
     await Survey.updateOne({_id:s._id},{$inc:{count:-1}});
     if(e.code===11000&&await already())return res.json({ok:true});
@@ -277,12 +280,13 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (isClosed(s)) return fail(res,403,'This survey is closed');
   if(s.project && await Project.exists({name:s.project,company:{$ne:null},status:{$nin:['pilot','active']}}))return fail(res,409,'The research project is not open for fieldwork');
   if (req.body.interviewerId && req.body.interviewerId !== req.uid) return fail(res,403,'Interview belongs to another account');
-  if (s.consentRequired && req.body.consent!==true) return fail(res,400,'Respondent consent required');
+  if ((s.consentRequired||s.questions.some(q=>q.type==='signature')) && req.body.consent!==true) return fail(res,400,'Respondent consent required');
   if (req.body.questionnaireVersion && Number(req.body.questionnaireVersion)!==(s.questionnaireVersion||1)) return fail(res,409,'Questionnaire changed; contact your supervisor');
   let linkedCase;try{linkedCase=await resolveInterviewCase(req,s,req.body.caseId);}catch(e){return fail(res,404,e.message);}
   const input = Array.isArray(req.body.values) ? req.body.values : [];
-  const values = s.questions.map((q, i) => {
+  const cleaned = s.questions.map((q, i) => {
     const v = input[i];
+    if(q.type==='calculate')return '';
     if (q.type === 'matrix') return q.rows.map((_, r) => q.options.includes(v?.[r]) ? v[r] : '');
     if (q.type === 'ranking') { const r = Array.isArray(v) ? [...new Set(v)].filter(x => q.options.includes(x)) : []; return r.length === q.options.length ? r : []; }
     if (q.type === 'repeat') return cleanRepeat(q.options, v);
@@ -292,10 +296,10 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
     if (q.type === 'number') return v !== '' && v != null && Number.isFinite(Number(v)) ? String(Number(v)) : '';
     if (q.type === 'email') return /^\S+@\S+\.\S+$/.test(v) ? String(v).slice(0, 200) : '';
     if (q.type === 'file') return typeof v === 'string' && v.length < 2.8e6 && /^data:(application\/(pdf|msword|vnd\.[\w.-]+)|text\/(csv|plain)|image\/(png|jpeg));base64,/.test(v) ? v : '';
-    if (['photo', 'audio', 'video', 'file'].includes(q.type)) return typeof v === 'string' && v.length < 3e6 && (q.type === 'photo' ? /^data:image\/jpeg;base64,/ : q.type === 'video' ? /^data:video\/(webm|mp4)(;codecs=[\w.,"-]+)?;base64,/ : /^data:audio\/[\w.+-]+(;codecs=[\w.,-]+)?;base64,/).test(v) ? v : '';
+    if (['photo', 'audio', 'video', 'file', 'signature'].includes(q.type)) return typeof v === 'string' && v.length < 3e6 && (['photo','signature'].includes(q.type) ? /^data:image\/jpeg;base64,/ : q.type === 'video' ? /^data:video\/(webm|mp4)(;codecs=[\w.,"-]+)?;base64,/ : /^data:audio\/[\w.+-]+(;codecs=[\w.,-]+)?;base64,/).test(v) ? v : '';
     return String(v || '').slice(0, 2000);
   });
-  const shown = visible(s.questions, values);
+  const {values,shown}=resolveAnswers(s.questions,cleaned);
   for (const [i, q] of s.questions.entries()) {
     if (!shown[i]) values[i] = '';
     else if(['number','text','long'].includes(q.type)&&answerConstraint(q,input[i]))return fail(res,400,`${q.text}: ${answerConstraint(q,input[i])}`);
@@ -313,7 +317,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const createdFiles=[];
   try {
   for (const [i, q] of s.questions.entries()) {
-    if (!['photo', 'audio', 'video', 'file'].includes(q.type) || !values[i]) continue;
+    if (!['photo', 'audio', 'video', 'file', 'signature'].includes(q.type) || !values[i]) continue;
     const comma = values[i].indexOf(',');
     const file = await StoredFile.create({ survey: s._id, type: values[i].slice(5, values[i].indexOf(';')), ...encryptMedia(Buffer.from(values[i].slice(comma + 1), 'base64')) });
     createdFiles.push(file._id); values[i] = file.id;
@@ -321,7 +325,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const duration=Number(req.body.duration);
   const gps=req.body.gps, storeGps=req.body.gpsConsent===true&&validGps(gps);
   const audit=req.body.consent===true?questionAudit(s.questions,shown,req.body.questionTimes):{entries:[],flags:[]};
-  await Answer.create({ caseId:linkedCase?._id, questionAudit:audit.entries, ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true, ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...audit.flags]}:{}) });
+  await Answer.create({ caseId:linkedCase?._id, questionAudit:audit.entries, ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true, ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...audit.flags,...advisoryFlags(s.questions,values)]}:{}) });
   } catch(e) {
     await Survey.updateOne({_id:s._id},{$inc:{count:-1}});
     await StoredFile.deleteMany({_id:{$in:createdFiles}});
@@ -338,7 +342,7 @@ const owned = async req => {
   if (!s || !role) return null;
   const rows = await Answer.find({ survey: s._id, ...(role==='client'?approvedFilter:{}) }).sort('createdAt').lean();
   // photos and recordings can identify people, so only admins receive them
-  if (!isAdmin(req.user)) rows.forEach(r => s.questions.forEach((q, i) => { if (['photo', 'audio', 'video', 'file'].includes(q.type)) r.values[i] = ''; }));
+  if (!isAdmin(req.user)) rows.forEach(r => s.questions.forEach((q, i) => { if (['photo', 'audio', 'video', 'file', 'signature'].includes(q.type)) r.values[i] = ''; }));
   return { s, role, rows };
 };
 app.get('/api/results/:id', auth, wrap(async (req, res) => {
@@ -369,6 +373,7 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
 }));
 research(app,{wrap,auth,fail});
 collection(app,{wrap,auth,fail,staff});
+advancedResearch(app,{wrap,auth,fail});
 org(app, { wrap, auth, staff });
 suite(app, { wrap, auth, staff });
 team(app, { wrap, auth, fail, staff });

@@ -17,7 +17,7 @@ export default function App({ Component, pageProps, signedIn }) {
   // The server only sees the cookie on a full page load, so confirm the session in the browser too.
   const [initial] = useState(signedIn);
   const [me, setMe] = useState();
-  const publicCanvas=pathname.startsWith('/p/');
+  const publicCanvas=pathname.startsWith('/p/')||pathname==='/collect';
   useEffect(() => {
     if(publicCanvas)return;
     api('me').then(setMe).catch(e => { if (e.status === 401) setMe(null); });

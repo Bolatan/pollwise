@@ -1,0 +1,1 @@
+{"name":"FieldSense Offline Collector","short_name":"FieldSense","start_url":"/collect","scope":"/","display":"standalone","background_color":"#f7f6f2","theme_color":"#092f25","icons":[{"src":"/collector-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
