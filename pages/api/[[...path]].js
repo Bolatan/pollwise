@@ -1,3 +1,5 @@
+import {structuredSensitive,sensitiveQuestion,saveStructuredMedia} from '../../lib/structured-fields';
+import {compileStructuredForm} from '../../lib/structured-form';
 import {normalizeConsentTranslations,consentTranslations,localizedConsent} from '../../lib/public-survey';
 import {navigationAudit} from '../../lib/navigation-audit';
 import monitorRoutes from '../../lib/monitor-routes';
@@ -293,11 +295,12 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const sampled=!call&&selectAudit(s,uid,req.uid);
   const recording=req.body.audioAudit;
   if(recording&&(!sampled||req.body.consent!==true||req.body.audioAuditConsent!==true||!auditData(recording)))return fail(res,400,'Audio audit requires a selected interview and explicit recording consent');
+  if(call&&s.questions.some(q=>q.type==='xlsform'&&structuredSensitive(q.xls)))return fail(res,400,'Structured media and sensors require field collection');
   if(call&&req.body.consent!==true)return fail(res,400,'Telephone interview requires respondent consent');
   if (isClosed(s)) return fail(res,403,'This survey is closed');
   if(s.project && await Project.exists({name:s.project,company:{$ne:null},status:{$nin:['pilot','active']}}))return fail(res,409,'The research project is not open for fieldwork');
   if (req.body.interviewerId && req.body.interviewerId !== req.uid) return fail(res,403,'Interview belongs to another account');
-  if ((s.consentRequired||s.questions.some(q=>q.type==='signature')) && req.body.consent!==true) return fail(res,400,'Respondent consent required');
+  if ((s.consentRequired||s.questions.some(sensitiveQuestion)) && req.body.consent!==true) return fail(res,400,'Respondent consent required');
   if (req.body.questionnaireVersion && Number(req.body.questionnaireVersion)!==(s.questionnaireVersion||1)) return fail(res,409,'Questionnaire changed; contact your supervisor');
   let linkedCase;try{linkedCase=await resolveInterviewCase(req,s,req.body.caseId);}catch(e){return fail(res,404,e.message);}
   const input = Array.isArray(req.body.values) ? req.body.values : [];
@@ -320,7 +323,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const {values,shown}=resolveAnswers(s.questions,cleaned);
   for (const [i, q] of s.questions.entries()) {
     if (!shown[i]) values[i] = '';
-    else if(q.type==='xlsform'){const checked=checkStructured(q.xls,values[i]);if(checked.error)return fail(res,400,checked.error);values[i]=checked.value;}
+    else if(q.type==='xlsform'){const checked=checkStructured(q.xls,values[i],{allowSensitive:true});if(checked.error)return fail(res,400,checked.error);values[i]=checked.value;}
     else if(['number','text','long'].includes(q.type)&&answerConstraint(q,input[i]))return fail(res,400,`${q.text}: ${answerConstraint(q,input[i])}`);
     else if(answerConstraint(q,values[i]))return fail(res,400,`${q.text}: ${answerConstraint(q,values[i])}`);
     else if (q.required && (values[i] === '' || values[i].length === 0 || (q.type === 'matrix' && values[i].some(x => !x)))) return fail(res, 400, `Please answer: ${q.text}`);
@@ -336,6 +339,11 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const createdFiles=[];
   try {
   for (const [i, q] of s.questions.entries()) {
+    if(q.type==='xlsform'&&structuredSensitive(q.xls)&&values[i]){
+      values[i]=await saveStructuredMedia(compileStructuredForm(q.xls).nodes,values[i],async data=>{
+        const comma=data.indexOf(','),file=await StoredFile.create({survey:s._id,type:data.slice(5,data.indexOf(';')),...encryptMedia(Buffer.from(data.slice(comma+1),'base64'))});createdFiles.push(file._id);return file.id;
+      });continue;
+    }
     if (!['photo', 'audio', 'video', 'file', 'signature'].includes(q.type) || !values[i]) continue;
     const comma = values[i].indexOf(',');
     const file = await StoredFile.create({ survey: s._id, type: values[i].slice(5, values[i].indexOf(';')), ...encryptMedia(Buffer.from(values[i].slice(comma + 1), 'base64')) });
@@ -346,7 +354,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const duration=Number(req.body.duration);
   const gps=req.body.gps, storeGps=!call&&req.body.gpsConsent===true&&validGps(gps);
   const audit=req.body.consent===true?questionAudit(s.questions,shown,req.body.questionTimes):{entries:[],flags:[]};
-  const answer=await Answer.create({ source:call?'telephone':'field',telephoneTask:call?._id,prefillConsent:Boolean(linkedCase&&req.body.consent===true&&req.body.prefillConsent===true),...(recording?{audioAuditConsent:true,audioAuditAt:new Date(),audioAuditFile}:{}),caseId:linkedCase?._id, questionAudit:audit.entries,...(s.auditNavigation&&req.body.consent===true&&req.body.navigationAuditConsent===true?{navigationAuditConsent:true,navigationAudit:navigationAudit(s.questions,req.body.navigationAudit)}:{}), ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true,...(req.body.consent===true?{consentAt:new Date()}:{}), ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...audit.flags,...(sampled&&!recording?['Sampled audio audit unavailable or declined']:[]),...advisoryFlags(s.questions,values)]}:{}) });
+  const answer=await Answer.create({ source:call?'telephone':'field',telephoneTask:call?._id,prefillConsent:Boolean(linkedCase&&req.body.consent===true&&req.body.prefillConsent===true),offlineReuseConsent:Boolean(linkedCase&&req.body.consent===true&&req.body.offlineReuseConsent===true),...(recording?{audioAuditConsent:true,audioAuditAt:new Date(),audioAuditFile}:{}),caseId:linkedCase?._id, questionAudit:audit.entries,...(s.auditNavigation&&req.body.consent===true&&req.body.navigationAuditConsent===true?{navigationAuditConsent:true,navigationAudit:navigationAudit(s.questions,req.body.navigationAudit)}:{}), ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true,...(req.body.consent===true?{consentAt:new Date()}:{}), ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...audit.flags,...(sampled&&!recording?['Sampled audio audit unavailable or declined']:[]),...advisoryFlags(s.questions,values)]}:{}) });
   } catch(e) {
     await Survey.updateOne({_id:s._id},{$inc:{count:-1}});
     await StoredFile.deleteMany({_id:{$in:createdFiles}});
@@ -364,7 +372,7 @@ const owned = async req => {
   if (!s || !role) return null;
   const rows = await Answer.find({ survey: s._id, ...(role==='client'?approvedFilter:{}) }).sort('createdAt').lean();
   // photos and recordings can identify people, so only admins receive them
-  if (!isAdmin(req.user)) rows.forEach(r => s.questions.forEach((q, i) => { if (['photo', 'audio', 'video', 'file', 'signature'].includes(q.type)) r.values[i] = ''; }));
+  if (!isAdmin(req.user)) rows.forEach(r => s.questions.forEach((q, i) => { if (sensitiveQuestion(q)) r.values[i] = ''; }));
   return { s, role, rows };
 };
 app.get('/api/results/:id', auth, wrap(async (req, res) => {

@@ -1,3 +1,4 @@
+import {sensitiveQuestion} from '../lib/structured-fields';
 import {useEffect,useState} from 'react';
 import {api} from '../lib/api';
 import {MEDIA} from '../lib/public-survey';
@@ -9,7 +10,7 @@ export function CorrectionEditor({answer,onSaved}){
  const questions=answer.survey?.questions||[],resolved=resolveAnswers(questions,values);
  const save=async()=>{setBusy(true);setError('');try{await api('research/qa/'+answer._id+'/correction',{revision:answer.qaRevision||0,values:questions.map((_,i)=>values[i]??''),reason},'PUT');setOpen(false);await onSaved();}catch(e){setError(e.message);}finally{setBusy(false);}};
  return <div className="form-stack"><button type="button" className="btn btn-outline btn-sm" onClick={()=>{setValues([...answer.values]);setOpen(!open);setError('');}}> {open?'Cancel correction':'Correct answers'} </button>
- {open&&<div className="form-stack">{questions.map((q,i)=>resolved.shown[i]&&<div key={i}>{MEDIA.includes(q.type)?<p>{q.text}: attachment retained</p>:<Question q={q} name={'correction-'+i} value={resolved.values[i]} onChange={v=>setValues(old=>old.map((x,j)=>i===j?v:x))}/>}</div>)}<label className="field">Correction reason<input value={reason} maxLength={1000} onChange={e=>setReason(e.target.value)}/></label><button type="button" className="btn" disabled={busy||!reason.trim()} onClick={save}>Save correction (does not approve)</button>{error&&<p role="alert">{error}</p>}</div>}
+ {open&&<div className="form-stack">{questions.map((q,i)=>resolved.shown[i]&&<div key={i}>{sensitiveQuestion(q)?<p>{q.text}: attachment retained</p>:<Question q={q} name={'correction-'+i} value={resolved.values[i]} onChange={v=>setValues(old=>old.map((x,j)=>i===j?v:x))}/>}</div>)}<label className="field">Correction reason<input value={reason} maxLength={1000} onChange={e=>setReason(e.target.value)}/></label><button type="button" className="btn" disabled={busy||!reason.trim()} onClick={save}>Save correction (does not approve)</button>{error&&<p role="alert">{error}</p>}</div>}
  {answer.corrections?.length>0&&<details><summary>Correction history ({answer.corrections.length})</summary>{answer.corrections.map(c=><div key={c.revision}><strong>Revision {c.revision} — {c.reason}</strong>{c.changes.map((x,i)=><p key={i}>Question {x.question+1}: {JSON.stringify(x.before)} → {JSON.stringify(x.after)}</p>)}</div>)}</details>}</div>;
 }
 export function BackChecks({manager}){
