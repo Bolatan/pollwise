@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Question from '../../components/Question';
-import { visible } from '../../lib/logic';
+import LanguageSelect from '../../components/LanguageSelect';
+import { resolveAnswers } from '../../lib/logic';
 import { checkAnswers } from '../../lib/public-survey';
 
 export default function PublicSurvey() {
   const { query:{id},isReady }=useRouter();
   const [data,setData]=useState(null),[values,setValues]=useState([]),[consent,setConsent]=useState(false),[started,setStarted]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false),[done,setDone]=useState(false);
+  const [language,setLanguage]=useState('en');
   const submission=useRef(null),inFlight=useRef(false),startTime=useRef(null);
   const call=async options=>{
     const res=await fetch('/api/public/'+encodeURIComponent(id),{cache:'no-store',...options});
@@ -35,10 +37,10 @@ export default function PublicSurvey() {
   if(done)return box(<><p className="tf-eyebrow">Response received</p><h1 className="tf-title">{data.thanks||'Thank you for your response.'}</h1><p>Your answers have been submitted successfully.</p></>);
   const title=<><p className="tf-eyebrow">FieldSense · Self-service survey</p><h1 className="tf-title">{data.title}</h1>{data.description&&<p>{data.description}</p>}</>;
   if(!started)return box(<>{title}<section className="form-stack"><h2>Before you begin</h2><p style={{whiteSpace:'pre-wrap'}}>{data.consentText}</p><p>Participation is voluntary. No account is required. Your answers and survey completion time will only be submitted when you select Submit response.</p><label className="check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>I have read the consent notice and voluntarily agree to participate.</span></label><button type="button" className="btn" disabled={!consent} onClick={begin}>Begin survey</button></section></>);
-  const shown=visible(data.questions,values);
+  const resolved=resolveAnswers(data.questions,values),shown=resolved.shown;
   return box(<form onSubmit={submit} className="form-stack">
-    {title}<p className="field-hint">Questions marked * are required. {shown.filter(Boolean).length} questions currently shown.</p>
-    {data.questions.map((q,i)=>shown[i]&&<section key={i} className="public-question"><Question q={q} name={'q'+i} value={values[i]} onChange={v=>{if(busy)return;setValues(old=>{const next=[...old];next[i]=v;return next;});setError('');}}/></section>)}
+    {title}<LanguageSelect questions={data.questions} language={language} onChange={setLanguage}/><p className="field-hint">Questions marked * are required. {shown.filter(Boolean).length} questions currently shown.</p>
+    {data.questions.map((q,i)=>shown[i]&&<section key={i} className="public-question"><Question q={q} language={language} name={'q'+i} value={resolved.values[i]} onChange={v=>{if(busy)return;setValues(old=>{const next=[...old];next[i]=v;return next;});setError('');}}/></section>)}
     {error&&<p className="error" role="alert">{error}</p>}
     <div className="form-row"><button className="btn" disabled={busy}>{busy?'Submitting…':'Submit response'}</button><button type="button" className="btn btn-outline" disabled={busy} onClick={withdraw}>Withdraw consent and clear answers</button></div>
     <p className="field-hint">An internet connection is needed to submit. Do not close this page until you see confirmation.</p>

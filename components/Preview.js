@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import Question from './Question';
-import { visible } from '../lib/logic';
+import { resolveAnswers } from '../lib/logic';
 
 export default function Preview({ title, questions }) {
   const [values, setValues] = useState([]), [width, setWidth] = useState('100%');
-  const shown = visible(questions, values);
+  const resolved=resolveAnswers(questions,values),shown=resolved.shown;
   return <section className="preview-panel" aria-label="Survey preview">
     <div className="preview-toolbar">
       <span className="field-label">Live preview</span>
@@ -15,7 +15,7 @@ export default function Preview({ title, questions }) {
     </div>
     <div className="preview-frame" style={{ maxWidth: width }}>
       <h3>{title || 'Untitled survey'}</h3>
-      {questions.map((q, i) => shown[i] && <Question key={i} q={{ ...q, required: false }} name={'preview' + i} value={values[i]}
+      {questions.map((q, i) => shown[i] && <Question key={i} q={{ ...q, required: false }} name={'preview' + i} value={resolved.values[i]}
         onChange={v => setValues(old => { const next = [...old]; next[i] = v; return next; })} />)}
     </div>
   </section>;

@@ -10,7 +10,8 @@ import Question from '../../components/Question';
 import Brand from '../../components/Brand';
 import { IconArrowLeft, IconArrowRight } from '../../components/Icons';
 import { answerConstraint } from '../../lib/field-rules';
-import { visible } from '../../lib/logic';
+import LanguageSelect from '../../components/LanguageSelect';
+import { visible, resolveAnswers } from '../../lib/logic';
 import { draftKey, readDraft, saveDraft, removeDraft } from '../../lib/drafts';
 import LocationFields from '../../components/LocationFields';
 import { captureGps, GPS_ERRORS } from '../../lib/gps';
@@ -51,6 +52,7 @@ export default function Survey() {
   const [qError, setQError] = useState(''), [done, setDone] = useState(false), [who, setWho] = useState('');
   const [phase, setPhase] = useState('intro'), [cur, setCur] = useState(0), [busy, setBusy] = useState(false);
 
+  const [language,setLanguage]=useState('en');
   const [consent,setConsent]=useState(false), [location,setLocation]=useState({state:'',lga:'',ward:''}), [queued,setQueued]=useState(false), [gps,setGps]=useState(null);
   const [gpsConsent,setGpsConsent]=useState(false), [gpsStatus,setGpsStatus]=useState(''), [gpsBusy,setGpsBusy]=useState(false);
   const gpsAttempt=useRef(0);
@@ -69,7 +71,8 @@ export default function Survey() {
   }, [isReady, id, results, caseId]);
 
   const questions = data?.questions || [];
-  const shown = data && !results ? visible(questions, values) : [];
+  const resolved= data && !results ? resolveAnswers(questions,values):{shown:[],values:[]};
+  const shown=resolved.shown;
   const remaining = shown.filter(Boolean).length;
   const position = shown.slice(0, cur + 1).filter(Boolean).length;
   const q = questions[cur];
@@ -126,7 +129,7 @@ export default function Survey() {
   };
   const start = () => {
     setQError('');
-    if(data.consentRequired&&!consent){setQError('Confirm respondent consent before starting.');return;}
+    if((data.consentRequired||questions.some(q=>q.type==='signature'))&&!consent){setQError('Confirm respondent consent before starting.');return;}
     if(gpsBusy)cancelGps(); // GPS is optional; discard late results when starting.
     started.current ||= Date.now();
     if (data.identified) { setPhase('who'); return; }
@@ -138,8 +141,8 @@ export default function Survey() {
   };
   const advance = () => {
     if (busy || !data) return;
-    if(q&&answerConstraint(q,values[cur])){setQError(answerConstraint(q,values[cur]));return;}
-    if (q && q.required && !isAnswered(q, values[cur])) { setQError(requiredMessage(q)); return; }
+    if(q&&answerConstraint(q,resolved.values[cur])){setQError(answerConstraint(q,resolved.values[cur]));return;}
+    if (q && q.required && q.type!=='calculate' && !isAnswered(q, resolved.values[cur])) { setQError(requiredMessage(q)); return; }
     setQError('');
     recordTiming();
     const fresh = visible(questions, values);
@@ -275,8 +278,9 @@ export default function Survey() {
         </p>
         {qError && <p className="tf-error" role="alert">{qError}</p>}
         <div className="tf-actions">
+          <LanguageSelect questions={questions} language={language} onChange={setLanguage}/>
           <LocationFields value={location} onChange={setLocation}/>
-          {(data.consentRequired||questions.some(q=>q.minSeconds>0))&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>changeConsent(e.target.checked)}/> Respondent has given informed consent{questions.some(q=>q.minSeconds>0)?', including question timing for quality assurance':''}.</label>}
+          {(data.consentRequired||questions.some(q=>q.minSeconds>0||q.type==='signature'))&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>changeConsent(e.target.checked)}/> Respondent has given informed consent{questions.some(q=>q.minSeconds>0)?', including question timing for quality assurance':''}.</label>}
           <label className="check"><input type="checkbox" checked={gpsConsent} disabled={data.consentRequired&&!consent} onChange={e=>changeGpsConsent(e.target.checked)}/> Respondent agrees to optional GPS recording.</label>
           <div className="form-row">
             {gps?<button type="button" className="btn btn-outline" onClick={clearGps}>Remove captured location</button>:<button type="button" className="btn btn-outline" disabled={!gpsConsent||gpsBusy||(data.consentRequired&&!consent)} onClick={getGps}>Capture GPS</button>}
@@ -305,7 +309,7 @@ export default function Survey() {
 
       {phase === 'question' && q && <form className="tf-stage" key={cur} onSubmit={e => e.preventDefault()} noValidate>
         <p className="tf-eyebrow">{position} <span aria-hidden="true">→</span> {remaining}</p>
-        <Question q={q} name={'q' + cur} value={values[cur]} onChange={v => set(cur, v)} autoFocus />
+        <Question q={q} language={language} name={'q' + cur} value={resolved.values[cur]} onChange={v => set(cur, v)} autoFocus />
         {qError && <p className="tf-error" role="alert">{qError}</p>}
         <div className="tf-actions">
           <button type="button" className="btn tf-ok" onClick={advance} disabled={busy}>{busy ? 'Sending…' : 'OK'} <IconArrowRight /></button>
