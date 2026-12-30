@@ -6,3 +6,6 @@ In MongoDB Atlas, allow Vercel to connect under Network Access.
 See [FieldSense capability expansion and migration](docs/fieldsense-capabilities.md) for new features, compatibility and known gaps.
 
 See [Public self-service surveys](docs/public-surveys.md) for shareable links, consent, QA and deployment checks.
+
+### Operational enhancements
+See [web collector, QA, XLSForm, integrations and configuration](docs/operational-enhancements.md).

@@ -1,3 +1,6 @@
+import {normalizeConsentTranslations,consentTranslations,localizedConsent} from '../../lib/public-survey';
+import {navigationAudit} from '../../lib/navigation-audit';
+import monitorRoutes from '../../lib/monitor-routes';
 import integrationRoutes from '../../lib/integration-routes';
 import followupRoutes,{assignedCall} from '../../lib/followup-routes';
 import {auditSelected,auditData} from '../../lib/followup';
@@ -19,7 +22,7 @@ import rounds from '../../lib/rounds';
 import { deck } from '../../lib/deck';
 import plus from '../../lib/plus';
 import { ErrorLog } from '../../lib/db';
-import { ResearchCase, StoredFile, BackCheck, SavedView, TelephoneTask, IntegrationKey } from '../../lib/db';
+import { ResearchCase, StoredFile, BackCheck, SavedView, TelephoneTask, IntegrationKey, MonitorSchedule } from '../../lib/db';
 import assign from '../../lib/assign';
 import { isAssigned } from '../../lib/roles';
 import express from 'express';
@@ -197,7 +200,7 @@ app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
   if (!s) return fail(res, 404, 'Not found');
   await Audit.create({ user: req.user.email, action: 'delete survey', survey: s._id });
   await Answer.deleteMany({ survey: s._id });
-  await IntegrationKey.deleteMany({survey:s._id});await TelephoneTask.deleteMany({survey:s._id});await BackCheck.deleteMany({survey:s._id});await SavedView.deleteMany({survey:s._id});
+  await MonitorSchedule.deleteMany({survey:s._id});await IntegrationKey.deleteMany({survey:s._id});await TelephoneTask.deleteMany({survey:s._id});await BackCheck.deleteMany({survey:s._id});await SavedView.deleteMany({survey:s._id});
   await ResearchCase.updateMany({surveys:s._id},{$pull:{surveys:s._id}});
   await StoredFile.deleteMany({ survey: s._id });
   await Invite.deleteMany({ survey: s._id });
@@ -206,7 +209,7 @@ app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
 
 // Public self-response: administrators publish, respondents never authenticate.
 const publicProjectOpen = async s => !s.project || !await Project.exists({name:s.project,company:{$ne:null},status:{$nin:['pilot','active']}});
-const publicLinkDetails = async s => ({ enabled:Boolean(s.publicLink), path:publicPath(s), legacy:Boolean(s.publicLink&&!s.publicLinkToken), consentText:consentText(s), eligible:!publicBlock(s), blockedReason:publicBlock(s), available:publicAvailability(s)&&await publicProjectOpen(s) });
+const publicLinkDetails = async s => ({ enabled:Boolean(s.publicLink), path:publicPath(s), legacy:Boolean(s.publicLink&&!s.publicLinkToken), consentText:consentText(s), consentTranslations:consentTranslations(s), eligible:!publicBlock(s), blockedReason:publicBlock(s), available:publicAvailability(s)&&await publicProjectOpen(s) });
 app.get('/api/public-link/:id', auth, staff, wrap(async (req, res) => {
   res.setHeader('Cache-Control','private, no-store');
   const s = await Survey.findById(req.params.id);
@@ -221,8 +224,9 @@ app.put('/api/public-link/:id', auth, staff, wrap(async (req, res) => {
   if(enabled&&publicBlock(s))return fail(res,400,publicBlock(s));
   const notice=!enabled||req.body.consentText===undefined?consentText(s):typeof req.body.consentText==='string'?req.body.consentText.trim():null;
   if(notice===null||notice.length>2000||!notice)return fail(res,400,'Enter a consent notice of 1–2,000 characters');
-  const updatingNotice=notice!==consentText(s);
-  const $set={publicLink:enabled,publicConsentText:notice,publicConsentVersion:consentVersion(s)+(updatingNotice?1:0)};
+  let translations=consentTranslations(s);try{if(enabled&&req.body.consentTranslations!==undefined)translations=normalizeConsentTranslations(req.body.consentTranslations);}catch(e){return fail(res,400,e.message);}
+  const updatingNotice=notice!==consentText(s)||JSON.stringify(translations)!==JSON.stringify(consentTranslations(s));
+  const $set={publicLink:enabled,publicConsentText:notice,publicConsentTranslations:translations,publicConsentVersion:consentVersion(s)+(updatingNotice?1:0)};
   if(enabled&&(!s.publicLink||rotate))$set.publicLinkToken=crypto.randomBytes(24).toString('hex');
   // Disable revokes the current token; re-enabling creates a new one. Conditional update avoids stale admin writes.
   const current=await Survey.findOneAndUpdate({_id:s._id,publicLink:s.publicLink??null,publicLinkToken:s.publicLinkToken??null,publicConsentVersion:s.publicConsentVersion??null},{$set,...(!enabled?{$unset:{publicLinkToken:1}}:{})},{new:true});
@@ -249,6 +253,7 @@ app.post('/api/public/:id', publicHeaders, wrap(async (req,res)=>{
   if(await already())return res.json({ok:true});
   if(!publicAvailability(s)||!await publicProjectOpen(s))return fail(res,404,'This survey is not available');
   if(req.body.version!==(s.questionnaireVersion||1)||req.body.consentVersion!==consentVersion(s))return fail(res,409,'This survey or consent notice changed. Reload the page.');
+  const language=req.body.consentLanguage??'en',selectedNotice=localizedConsent(s,language);if(!selectedNotice)return fail(res,400,'Unsupported consent language');
   const {values,error}=checkAnswers(s.questions,req.body.values);
   if(error)return fail(res,400,error);
   const open=await Survey.findOneAndUpdate(reservationFilter(s),{$inc:{count:1}});
@@ -256,7 +261,7 @@ app.post('/api/public/:id', publicHeaders, wrap(async (req,res)=>{
   try{
     // No account, agent, location, or IP is attached to public answers.
     const duration=typeof req.body.duration==='number'&&Number.isFinite(req.body.duration)&&req.body.duration>=0&&req.body.duration<=86400?Math.round(req.body.duration):undefined;
-    await Answer.create({_id:answerId,survey:s._id,source:'public',uid,values,consent:true,consentAt:new Date(),consentText:consentText(s),duration,questionnaireVersion:s.questionnaireVersion||1,...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...advisoryFlags(s.questions,values)]}:{})});
+    await Answer.create({_id:answerId,survey:s._id,source:'public',uid,values,consent:true,consentAt:new Date(),consentText:selectedNotice,consentLanguage:language,duration,questionnaireVersion:s.questionnaireVersion||1,...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...advisoryFlags(s.questions,values)]}:{})});
   }catch(e){
     await Survey.updateOne({_id:s._id},{$inc:{count:-1}});
     if(e.code===11000&&await already())return res.json({ok:true});
@@ -275,7 +280,7 @@ app.get('/api/interview/:id', auth, wrap(async (req, res) => {
   let linkedCase; try{linkedCase=await resolveInterviewCase(req,s,req.query.caseId);}catch(e){return fail(res,404,e.message);}
   let call; if(req.query.callId){if(req.query.caseId)return fail(res,400,'Telephone tasks are not case-linked');try{call=await assignedCall(req,s,req.query.callId);}catch(e){return fail(res,404,e.message);}}
   const interviewUid=crypto.randomUUID();res.set('Cache-Control','private, no-store');
-  res.json({ call:call?{id:call.id,reference:call.reference}:null,interviewUid,auditSelected:!call&&selectAudit(s,interviewUid,req.uid),prefillAvailable:Boolean(linkedCase&&s.prefill),case:linkedCase, title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
+  res.json({ call:call?{id:call.id,reference:call.reference}:null,interviewUid,auditSelected:!call&&selectAudit(s,interviewUid,req.uid),auditSeconds:s.auditSeconds||20,auditNavigation:Boolean(s.auditNavigation),prefillAvailable:Boolean(linkedCase&&s.prefill),case:linkedCase, title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
 }));
 app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
@@ -341,7 +346,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const duration=Number(req.body.duration);
   const gps=req.body.gps, storeGps=!call&&req.body.gpsConsent===true&&validGps(gps);
   const audit=req.body.consent===true?questionAudit(s.questions,shown,req.body.questionTimes):{entries:[],flags:[]};
-  const answer=await Answer.create({ source:call?'telephone':'field',telephoneTask:call?._id,prefillConsent:Boolean(linkedCase&&req.body.consent===true&&req.body.prefillConsent===true),...(recording?{audioAuditConsent:true,audioAuditAt:new Date(),audioAuditFile}:{}),caseId:linkedCase?._id, questionAudit:audit.entries, ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true,...(req.body.consent===true?{consentAt:new Date()}:{}), ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...audit.flags,...(sampled&&!recording?['Sampled audio audit unavailable or declined']:[]),...advisoryFlags(s.questions,values)]}:{}) });
+  const answer=await Answer.create({ source:call?'telephone':'field',telephoneTask:call?._id,prefillConsent:Boolean(linkedCase&&req.body.consent===true&&req.body.prefillConsent===true),...(recording?{audioAuditConsent:true,audioAuditAt:new Date(),audioAuditFile}:{}),caseId:linkedCase?._id, questionAudit:audit.entries,...(s.auditNavigation&&req.body.consent===true&&req.body.navigationAuditConsent===true?{navigationAuditConsent:true,navigationAudit:navigationAudit(s.questions,req.body.navigationAudit)}:{}), ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true,...(req.body.consent===true?{consentAt:new Date()}:{}), ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...audit.flags,...(sampled&&!recording?['Sampled audio audit unavailable or declined']:[]),...advisoryFlags(s.questions,values)]}:{}) });
   } catch(e) {
     await Survey.updateOne({_id:s._id},{$inc:{count:-1}});
     await StoredFile.deleteMany({_id:{$in:createdFiles}});
@@ -392,6 +397,7 @@ research(app,{wrap,auth,fail});
 collection(app,{wrap,auth,fail,staff});
 followupRoutes(app,{wrap,auth,fail});
 integrationRoutes(app,{wrap,auth,fail});
+monitorRoutes(app,{wrap,auth,fail});
 advancedResearch(app,{wrap,auth,fail});
 org(app, { wrap, auth, staff });
 suite(app, { wrap, auth, staff });
