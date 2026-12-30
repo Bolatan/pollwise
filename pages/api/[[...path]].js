@@ -1,3 +1,4 @@
+import {signOfflineAuditSlot,verifyOfflineAuditSlot} from '../../lib/offline-audit';
 import {webRtcConfigured} from '../../lib/browser-voice';
 import {structuredSensitive,sensitiveQuestion,saveStructuredMedia} from '../../lib/structured-fields';
 import {compileStructuredForm} from '../../lib/structured-form';
@@ -282,8 +283,10 @@ app.get('/api/interview/:id', auth, wrap(async (req, res) => {
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
   let linkedCase; try{linkedCase=await resolveInterviewCase(req,s,req.query.caseId);}catch(e){return fail(res,404,e.message);}
   let call; if(req.query.callId){if(req.query.caseId)return fail(res,400,'Telephone tasks are not case-linked');try{call=await assignedCall(req,s,req.query.callId);}catch(e){return fail(res,404,e.message);}}
-  const interviewUid=crypto.randomUUID();res.set('Cache-Control','private, no-store');
-  res.json({ call:call?{id:call.id,reference:call.reference,webRtcAvailable:webRtcConfigured(process.env)}:null,interviewUid,auditSelected:!call&&selectAudit(s,interviewUid,req.uid),auditSeconds:s.auditSeconds||20,auditNavigation:Boolean(s.auditNavigation),prefillAvailable:Boolean(linkedCase&&s.prefill),case:linkedCase, title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
+  const interviewUid=crypto.randomUUID();
+  const offlineSlots=req.query.offlineSlots==='10'&&!call?Array.from({length:10},()=>{const selected=selectAudit(s,crypto.randomUUID(),req.uid);return {selected,proof:signOfflineAuditSlot(process.env.JWT_SECRET,{survey:s.id,agent:req.uid,version:s.questionnaireVersion||1,selected})};}):undefined;
+  res.set('Cache-Control','private, no-store');
+  res.json({ call:call?{id:call.id,reference:call.reference,webRtcAvailable:webRtcConfigured(process.env)}:null,interviewUid,offlineSlots,auditSelected:!call&&selectAudit(s,interviewUid,req.uid),auditSeconds:s.auditSeconds||20,auditNavigation:Boolean(s.auditNavigation),prefillAvailable:Boolean(linkedCase&&s.prefill),case:linkedCase, title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
 }));
 app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
@@ -293,7 +296,8 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   let call;let uid = req.body.uid ? String(req.body.uid).slice(0, 64) : undefined;
   if(req.body.callId){if(req.body.caseId)return fail(res,400,'Telephone tasks are not case-linked');if(typeof req.body.callId!=="string"||! /^[a-f0-9]{24}$/i.test(req.body.callId))return fail(res,400,"Invalid call task");if(await Answer.exists({survey:s._id,agent:req.uid,telephoneTask:req.body.callId})){await TelephoneTask.updateOne({_id:req.body.callId,agent:req.uid,survey:s._id},{$set:{status:'completed'},$unset:{phone:1}});return res.json({ok:true});}try{call=await assignedCall(req,s,req.body.callId);}catch(e){return fail(res,404,e.message);}uid='tel-'+call.id;}
   if (uid && await Answer.exists({ uid, survey: s._id, agent:req.uid })) return res.json({ ok: true });
-  const sampled=!call&&selectAudit(s,uid,req.uid);
+  const offlineAudit=req.body.offlineAuditProof&&verifyOfflineAuditSlot(process.env.JWT_SECRET,req.body.offlineAuditProof,{survey:s.id,agent:req.uid,version:s.questionnaireVersion||1});
+  const sampled=!call&&(offlineAudit?Boolean(offlineAudit.selected&&s.qaRequired&&process.env.MEDIA_ENCRYPTION_KEY):selectAudit(s,uid,req.uid));
   const recording=req.body.audioAudit;
   if(recording&&(!sampled||req.body.consent!==true||req.body.audioAuditConsent!==true||!auditData(recording)))return fail(res,400,'Audio audit requires a selected interview and explicit recording consent');
   if(call&&s.questions.some(q=>q.type==='xlsform'&&structuredSensitive(q.xls)))return fail(res,400,'Structured media and sensors require field collection');
