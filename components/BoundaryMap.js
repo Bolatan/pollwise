@@ -1,0 +1,12 @@
+import {useState} from 'react';
+import {boundaryExtent} from '../lib/spatial-analysis';
+export default function BoundaryMap({layer,areas=[],point=null}){
+ const [view,setView]=useState(null),[selected,setSelected]=useState(null);
+ if(!layer?.length)return null;
+ const b=view||boundaryExtent(layer),w=b[2]-b[0],h=b[3]-b[1],project=([x,y])=>[20+560*(x-b[0])/w,15+300*(b[3]-y)/h];
+ const path=polygon=>polygon.map(r=>r.map((p,i)=>(i?'L':'M')+project(p).join(' ')).join(' ')+' Z').join(' ');
+ const zoom=f=>{const x=(b[0]+b[2])/2,y=(b[1]+b[3])/2;setView([x-w*f/2,y-h*f/2,x+w*f/2,y+h*f/2]);};
+ const pan=(x,y)=>setView([b[0]+w*x,b[1]+h*y,b[2]+w*x,b[3]+h*y]);
+ const max=Math.max(1,...areas.map(a=>a.count));
+ return <div className="form-stack"><div className="form-row"><button type="button" className="btn btn-outline btn-sm" onClick={()=>zoom(.65)}>Zoom in</button><button type="button" className="btn btn-outline btn-sm" onClick={()=>zoom(1.5)}>Zoom out</button>{[['West',-.3,0],['East',.3,0],['North',0,.3],['South',0,-.3]].map(([label,x,y])=><button key={label} type="button" className="btn btn-outline btn-sm" onClick={()=>pan(x,y)}>{label}</button>)}<button type="button" className="btn btn-outline btn-sm" onClick={()=>{setView(null);setSelected(null);}}>Fit layer</button></div><svg viewBox="0 0 600 330" role="img" aria-label="Interactive polygon boundary map" style={{width:'100%',background:'#eff5ed',border:'1px solid #aac2af'}}><defs><clipPath id="boundary-map-clip"><rect x="20" y="15" width="560" height="300"/></clipPath></defs><g clipPath="url(#boundary-map-clip)">{layer.map(a=>{const n=areas.find(x=>x.name===a.name)?.count;return <path key={a.name} d={a.polygons.map(path).join(' ')} fillRule="evenodd" fill="#16864d" fillOpacity={n==null ? .15 :.12+.76*n/max} stroke="#194d35" strokeWidth="1.4" role="button" tabIndex="0" aria-label={a.name+(n==null?'':': '+n+' responses')} onClick={()=>setSelected(a.name)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(a.name);}}}><title>{a.name}{n==null?'':' · '+n}</title></path>;})}{point&&<circle cx={project(point)[0]} cy={project(point)[1]} r="5" fill="#e6aa22" stroke="#432e00" strokeWidth="2"><title>Consented device location</title></circle>}</g></svg>{selected&&<p role="status">{selected}{areas.length?' · '+(areas.find(a=>a.name===selected)?.count??0)+' responses':''}</p>}<p className="field-hint">Local geographic boundary map. No street tiles or external coordinate requests.</p></div>;
+}

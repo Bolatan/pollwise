@@ -13,3 +13,5 @@ See [web collector, QA, XLSForm, integrations and configuration](docs/operationa
 See [advanced fieldwork, offline prefill, spatial analysis and provider setup](docs/advanced-fieldwork.md).
 
 See [XPath 3.1 profile, executable field plugins and browser VoIP configuration](docs/xpath-plugins-webrtc.md).
+
+See [incoming WebRTC, geographic analytics and offline collection](docs/incoming-gis-analytics-offline.md).
