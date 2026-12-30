@@ -85,12 +85,12 @@ export default function Manage() {
         </form>
       </section>
 
-      <PublicLink id={id} />
+      <PublicLink id={id} revision={survey.updatedAt} />
       <section className="card" aria-labelledby="sharing-title">
         <div className="card-head">
           <div>
             <h2 id="sharing-title">Shared report link</h2>
-            <p className="card-sub">Create a read-only link to the results. Free-text answers are left out of shared reports, and interviews stay limited to field agents and admins.</p>
+            <p className="card-sub">Create a read-only link to the results. Free-text answers are left out of shared reports, This is different from the self-service response link above.</p>
           </div>
         </div>
         <div className="form-stack">
