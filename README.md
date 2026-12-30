@@ -9,3 +9,5 @@ See [Public self-service surveys](docs/public-surveys.md) for shareable links, c
 
 ### Operational enhancements
 See [web collector, QA, XLSForm, integrations and configuration](docs/operational-enhancements.md).
+
+See [advanced fieldwork, offline prefill, spatial analysis and provider setup](docs/advanced-fieldwork.md).
