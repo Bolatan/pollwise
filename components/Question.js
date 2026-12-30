@@ -1,3 +1,4 @@
+import StructuredForm from './StructuredForm';
 import Signature from './Signature';
 import Barcode from './Barcode';
 import {translated} from '../lib/translations';
@@ -12,7 +13,8 @@ export default function Question({ q, name, value, onChange, autoFocus, language
   const labels=translated(q,language);
   const req = q.required, list = Array.isArray(value) ? value : [];
   let body;
-  if(q.type==='calculate')body=<output className="tf-input">{value||'Waiting for numeric answers'}</output>;
+  if(q.type==='xlsform')body=<StructuredForm source={q.xls} name={name} value={value} onChange={onChange}/>;
+  else if(q.type==='calculate')body=<output className="tf-input">{value||'Waiting for numeric answers'}</output>;
   else if(q.type==='barcode')body=<Barcode value={value} onChange={onChange}/>;
   else if (q.type === 'repeat') body = <Repeat fields={q.options} value={value} onChange={onChange} />;
   else if (q.type === 'long') body = <textarea className="tf-input tf-textarea" aria-label={q.text} aria-required={req || undefined} maxLength="2000" autoFocus={autoFocus} value={value || ''} onChange={e => onChange(e.target.value)} />;

@@ -1,3 +1,7 @@
+import integrationRoutes from '../../lib/integration-routes';
+import followupRoutes,{assignedCall} from '../../lib/followup-routes';
+import {auditSelected,auditData} from '../../lib/followup';
+import {checkStructured} from '../../lib/structured-form';
 import { interviewLocation } from '../../lib/nigeria-geography';
 import { validGps } from '../../lib/gps';
 import { encryptMedia } from '../../lib/media-crypto';
@@ -15,7 +19,7 @@ import rounds from '../../lib/rounds';
 import { deck } from '../../lib/deck';
 import plus from '../../lib/plus';
 import { ErrorLog } from '../../lib/db';
-import { ResearchCase, StoredFile, BackCheck, SavedView } from '../../lib/db';
+import { ResearchCase, StoredFile, BackCheck, SavedView, TelephoneTask, IntegrationKey } from '../../lib/db';
 import assign from '../../lib/assign';
 import { isAssigned } from '../../lib/roles';
 import express from 'express';
@@ -38,6 +42,7 @@ import { hasOptions, choices, visible, resolveAnswers } from '../../lib/logic';
 import { cleanRepeat } from '../../lib/repeat';
 import { publicBlock, checkAnswers, publicLookup, publicPath, publicAvailability, reservationFilter, validSubmissionId, publicPayload, consentText, consentVersion } from '../../lib/public-survey';
 
+const selectAudit=(s,uid,user)=>Boolean(s.qaRequired&&process.env.MEDIA_ENCRYPTION_KEY&&auditSelected(uid,s.auditRate||0,x=>crypto.createHash('sha256').update(s.id+':'+user+':'+x).digest().readUInt32BE(0)%100));
 const isClosed = s => s.archived || (s.opensAt && s.opensAt > new Date()) || (s.closesAt && s.closesAt <= new Date()) || (s.limit && s.count >= s.limit);
 
 export const config = { api: { bodyParser: false, externalResolver: true } };
@@ -192,7 +197,7 @@ app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
   if (!s) return fail(res, 404, 'Not found');
   await Audit.create({ user: req.user.email, action: 'delete survey', survey: s._id });
   await Answer.deleteMany({ survey: s._id });
-  await BackCheck.deleteMany({survey:s._id});await SavedView.deleteMany({survey:s._id});
+  await IntegrationKey.deleteMany({survey:s._id});await TelephoneTask.deleteMany({survey:s._id});await BackCheck.deleteMany({survey:s._id});await SavedView.deleteMany({survey:s._id});
   await ResearchCase.updateMany({surveys:s._id},{$pull:{surveys:s._id}});
   await StoredFile.deleteMany({ survey: s._id });
   await Invite.deleteMany({ survey: s._id });
@@ -268,15 +273,22 @@ app.get('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!s || !isAssigned(req.user, s)) return fail(res, 404, 'Survey not found');
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
   let linkedCase; try{linkedCase=await resolveInterviewCase(req,s,req.query.caseId);}catch(e){return fail(res,404,e.message);}
-  res.json({ case:linkedCase, title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
+  let call; if(req.query.callId){if(req.query.caseId)return fail(res,400,'Telephone tasks are not case-linked');try{call=await assignedCall(req,s,req.query.callId);}catch(e){return fail(res,404,e.message);}}
+  const interviewUid=crypto.randomUUID();res.set('Cache-Control','private, no-store');
+  res.json({ call:call?{id:call.id,reference:call.reference}:null,interviewUid,auditSelected:!call&&selectAudit(s,interviewUid,req.uid),prefillAvailable:Boolean(linkedCase&&s.prefill),case:linkedCase, title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
 }));
 app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
   const s = await Survey.findById(req.params.id);
   if (!s || !isAssigned(req.user, s)) return fail(res, 404, 'Survey not found');
   if (s.suspended) return fail(res, 403, 'This survey is unavailable');
-  const uid = req.body.uid ? String(req.body.uid).slice(0, 64) : undefined;
+  let call;let uid = req.body.uid ? String(req.body.uid).slice(0, 64) : undefined;
+  if(req.body.callId){if(req.body.caseId)return fail(res,400,'Telephone tasks are not case-linked');if(typeof req.body.callId!=="string"||! /^[a-f0-9]{24}$/i.test(req.body.callId))return fail(res,400,"Invalid call task");if(await Answer.exists({survey:s._id,agent:req.uid,telephoneTask:req.body.callId})){await TelephoneTask.updateOne({_id:req.body.callId,agent:req.uid,survey:s._id},{$set:{status:'completed'},$unset:{phone:1}});return res.json({ok:true});}try{call=await assignedCall(req,s,req.body.callId);}catch(e){return fail(res,404,e.message);}uid='tel-'+call.id;}
   if (uid && await Answer.exists({ uid, survey: s._id, agent:req.uid })) return res.json({ ok: true });
+  const sampled=!call&&selectAudit(s,uid,req.uid);
+  const recording=req.body.audioAudit;
+  if(recording&&(!sampled||req.body.consent!==true||req.body.audioAuditConsent!==true||!auditData(recording)))return fail(res,400,'Audio audit requires a selected interview and explicit recording consent');
+  if(call&&req.body.consent!==true)return fail(res,400,'Telephone interview requires respondent consent');
   if (isClosed(s)) return fail(res,403,'This survey is closed');
   if(s.project && await Project.exists({name:s.project,company:{$ne:null},status:{$nin:['pilot','active']}}))return fail(res,409,'The research project is not open for fieldwork');
   if (req.body.interviewerId && req.body.interviewerId !== req.uid) return fail(res,403,'Interview belongs to another account');
@@ -287,6 +299,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const cleaned = s.questions.map((q, i) => {
     const v = input[i];
     if(q.type==='calculate')return '';
+    if(q.type==='xlsform')return v??{};
     if (q.type === 'matrix') return q.rows.map((_, r) => q.options.includes(v?.[r]) ? v[r] : '');
     if (q.type === 'ranking') { const r = Array.isArray(v) ? [...new Set(v)].filter(x => q.options.includes(x)) : []; return r.length === q.options.length ? r : []; }
     if (q.type === 'repeat') return cleanRepeat(q.options, v);
@@ -302,6 +315,7 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   const {values,shown}=resolveAnswers(s.questions,cleaned);
   for (const [i, q] of s.questions.entries()) {
     if (!shown[i]) values[i] = '';
+    else if(q.type==='xlsform'){const checked=checkStructured(q.xls,values[i]);if(checked.error)return fail(res,400,checked.error);values[i]=checked.value;}
     else if(['number','text','long'].includes(q.type)&&answerConstraint(q,input[i]))return fail(res,400,`${q.text}: ${answerConstraint(q,input[i])}`);
     else if(answerConstraint(q,values[i]))return fail(res,400,`${q.text}: ${answerConstraint(q,values[i])}`);
     else if (q.required && (values[i] === '' || values[i].length === 0 || (q.type === 'matrix' && values[i].some(x => !x)))) return fail(res, 400, `Please answer: ${q.text}`);
@@ -322,16 +336,19 @@ app.post('/api/interview/:id', auth, wrap(async (req, res) => {
     const file = await StoredFile.create({ survey: s._id, type: values[i].slice(5, values[i].indexOf(';')), ...encryptMedia(Buffer.from(values[i].slice(comma + 1), 'base64')) });
     createdFiles.push(file._id); values[i] = file.id;
   }
+  let audioAuditFile;
+  if(recording){const comma=recording.indexOf(",");const file=await StoredFile.create({survey:s._id,type:recording.slice(5,recording.indexOf(";")),...encryptMedia(Buffer.from(recording.slice(comma+1),"base64"))});createdFiles.push(file._id);audioAuditFile=file.id;}
   const duration=Number(req.body.duration);
-  const gps=req.body.gps, storeGps=req.body.gpsConsent===true&&validGps(gps);
+  const gps=req.body.gps, storeGps=!call&&req.body.gpsConsent===true&&validGps(gps);
   const audit=req.body.consent===true?questionAudit(s.questions,shown,req.body.questionTimes):{entries:[],flags:[]};
-  await Answer.create({ caseId:linkedCase?._id, questionAudit:audit.entries, ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true, ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...audit.flags,...advisoryFlags(s.questions,values)]}:{}) });
+  const answer=await Answer.create({ source:call?'telephone':'field',telephoneTask:call?._id,prefillConsent:Boolean(linkedCase&&req.body.consent===true&&req.body.prefillConsent===true),...(recording?{audioAuditConsent:true,audioAuditAt:new Date(),audioAuditFile}:{}),caseId:linkedCase?._id, questionAudit:audit.entries, ...(uid?{_id:crypto.createHash('sha256').update(s.id+':'+req.uid+':'+uid).digest('hex').slice(0,24)}:{}), survey: s._id, agent: req.uid, values, who, uid, duration:Number.isFinite(duration)&&duration>=0?duration:undefined, consent:req.body.consent===true,...(req.body.consent===true?{consentAt:new Date()}:{}), ...(storeGps?{gpsConsent:true,gps:{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}}:{}), ...location, questionnaireVersion:s.questionnaireVersion||1, ...(s.qaRequired?{qaStatus:'pending',qaFlags:[...interviewFlags(duration,values),...audit.flags,...(sampled&&!recording?['Sampled audio audit unavailable or declined']:[]),...advisoryFlags(s.questions,values)]}:{}) });
   } catch(e) {
     await Survey.updateOne({_id:s._id},{$inc:{count:-1}});
     await StoredFile.deleteMany({_id:{$in:createdFiles}});
     if(e.code===11000&&uid&&await Answer.exists({survey:s._id,agent:req.uid,uid}))return res.json({ok:true});
     throw e;
   }
+  if(call)await TelephoneTask.updateOne({_id:call._id,agent:req.uid},{$set:{status:'completed'},$unset:{phone:1}});
   if (!s.qaRequired) await notify(s, values);
   res.json({ ok: true });
 }));
@@ -362,7 +379,7 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
     d.s.questions = picked.map(n => d.s.questions[n].toObject());
   }
   const table = [['Respondent', ...d.s.questions.map(q => q.text)], ...d.rows.map(r => [r.who || 'Anonymous', ...d.s.questions.map((q, i) =>
-    q.type === 'matrix' ? q.rows.map((row, n) => `${row}: ${r.values[i]?.[n] || ''}`).join('; ') : [].concat(r.values[i] ?? '').join('; '))])];
+    q.type === 'matrix' ? q.rows.map((row, n) => `${row}: ${r.values[i]?.[n] || ''}`).join('; ') : q.type==='xlsform'?JSON.stringify(r.values[i]??{}):[].concat(r.values[i] ?? '').join('; '))])];
   await Audit.create({ user: req.user.email, action: 'export', survey: d.s._id });
   if (req.query.format === 'pptx') return res.attachment('report.pptx').send(await deck(d.s, d.rows, req.user));
   if (req.query.format === 'xlsx') {
@@ -373,6 +390,8 @@ app.get('/api/export/:id', auth, wrap(async (req, res) => {
 }));
 research(app,{wrap,auth,fail});
 collection(app,{wrap,auth,fail,staff});
+followupRoutes(app,{wrap,auth,fail});
+integrationRoutes(app,{wrap,auth,fail});
 advancedResearch(app,{wrap,auth,fail});
 org(app, { wrap, auth, staff });
 suite(app, { wrap, auth, staff });

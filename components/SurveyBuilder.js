@@ -54,7 +54,7 @@ export default function SurveyBuilder({ builder, clients = [], error, previewQue
             <label className="field">
               <span className="field-label">Answer type</span>
               <select value={q.type} onChange={e => onChangeType(i, e.target.value)}>
-                {Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                {Object.entries(TYPES).filter(([k])=>k!=="xlsform"||q.type==="xlsform").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
             {hasOptions(q.type) && <label className="field">
