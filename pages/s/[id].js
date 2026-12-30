@@ -1,3 +1,4 @@
+import {useAudioAudit} from '../../lib/use-audio-audit';
 import ReportLogos from '../../components/ReportLogos';
 import Insights from '../../components/Insights';
 import { send } from '../../lib/offline';
@@ -47,12 +48,13 @@ function Gate({ eyebrow, title, note, children }) {
 }
 
 export default function Survey() {
-  const { query: { id, results, caseId }, isReady } = useRouter();
+  const { query: { id, results, caseId, callId }, isReady } = useRouter();
   const [data, setData] = useState(null), [error, setError] = useState(null), [values, setValues] = useState([]);
   const [qError, setQError] = useState(''), [done, setDone] = useState(false), [who, setWho] = useState('');
   const [phase, setPhase] = useState('intro'), [cur, setCur] = useState(0), [busy, setBusy] = useState(false);
 
   const [language,setLanguage]=useState('en');
+  const [auditConsent,setAuditConsent]=useState(false),[prefillConsent,setPrefillConsent]=useState(false),[prefillStatus,setPrefillStatus]=useState('');const audio=useAudioAudit();
   const [consent,setConsent]=useState(false), [location,setLocation]=useState({state:'',lga:'',ward:''}), [queued,setQueued]=useState(false), [gps,setGps]=useState(null);
   const [gpsConsent,setGpsConsent]=useState(false), [gpsStatus,setGpsStatus]=useState(''), [gpsBusy,setGpsBusy]=useState(false);
   const gpsAttempt=useRef(0);
@@ -61,14 +63,15 @@ export default function Survey() {
   useEffect(()=>{if(phase==='question'&&consent&&!done){visit.current={index:cur,start:performance.now()};}else visit.current=null;},[phase,cur,consent,done]);
   useEffect(() => {
     if (!isReady) return;
-    gpsAttempt.current++;setConsent(false);setLocation({state:'',lga:'',ward:''});setQueued(false);setGps(null);setGpsConsent(false);setGpsStatus('');setGpsBusy(false);started.current=null;submission.current=null;times.current=[];visit.current=null;setData(null); setError(null); setQError(''); setDone(false); setPhase('intro'); setCur(0); setValues([]); setWho('');
-    const load = () => api(`${results ? 'results' : 'interview'}/${id}${!results&&caseId?'?caseId='+encodeURIComponent(caseId):''}`)
-      .then(d => { setData(d); setError(null); })
+    gpsAttempt.current++;audio.discard();setAuditConsent(false);setPrefillConsent(false);setPrefillStatus('');setConsent(false);setLocation({state:'',lga:'',ward:''});setQueued(false);setGps(null);setGpsConsent(false);setGpsStatus('');setGpsBusy(false);started.current=null;submission.current=null;times.current=[];visit.current=null;setData(null); setError(null); setQError(''); setDone(false); setPhase('intro'); setCur(0); setValues([]); setWho('');
+    const query=new URLSearchParams();if(caseId&&!results)query.set('caseId',caseId);if(callId&&!results)query.set('callId',callId);
+    const load = () => api(`${results ? 'results' : 'interview'}/${id}${query.size?'?'+query.toString():''}`)
+      .then(d => { setData(d); setError(null);if(!results)submission.current=d.interviewUid||null; })
       .catch(e => setError({ message: e.message, status: e.status }));
     load();
     if (results) { const t = setInterval(load, 5000); return () => {clearInterval(t);gpsAttempt.current++;}; }
     return () => {gpsAttempt.current++;};
-  }, [isReady, id, results, caseId]);
+  }, [isReady, id, results, caseId, callId]);
 
   const questions = data?.questions || [];
   const resolved= data && !results ? resolveAnswers(questions,values):{shown:[],values:[]};
@@ -78,7 +81,7 @@ export default function Survey() {
   const q = questions[cur];
 
   const [draft,setDraft]=useState(null);
-  const key = data?.interviewerId && !results ? draftKey(data.interviewerId, id, caseId) : null;
+  const key = data?.interviewerId && !results && !data.call && !data.auditSelected && !data.prefillAvailable ? draftKey(data.interviewerId, id, caseId) : null;
   useEffect(() => { setDraft(key ? readDraft(key, data.questionnaireVersion) : null); }, [data]);
   useEffect(() => {
     if (!key) return;
@@ -98,11 +101,13 @@ export default function Survey() {
 
   const submit = async () => {
     if (busy) return;
+    if(auditConsent&&(/Recording consented|Waiting for|Preparing/.test(audio.status))){setQError('Stop the audit or wait for it to finish, or withdraw recording consent before submitting.');return;}
     setBusy(true);
     try {
       submission.current ||= crypto.randomUUID();
-      const result=await send(id, { values, who, caseId:data.case?._id, questionTimes:consent?times.current:undefined, interviewerId:data.interviewerId, questionnaireVersion:data.questionnaireVersion, consent, ...location, gpsConsent:gpsConsent&&Boolean(gps),gps:gpsConsent?gps:null, duration:Math.round((Date.now()-(started.current||Date.now()))/1000), uid:submission.current });
-      setQueued(result.queued);
+      const payload={ values, who, caseId:data.case?._id, questionTimes:consent?times.current:undefined, interviewerId:data.interviewerId, questionnaireVersion:data.questionnaireVersion, consent, ...location, gpsConsent:gpsConsent&&Boolean(gps),gps:gpsConsent?gps:null, duration:Math.round((Date.now()-(started.current||Date.now()))/1000), uid:submission.current,callId:data.call?.id,prefillConsent:consent&&prefillConsent,...(auditConsent&&audio.data?{audioAuditConsent:true,audioAudit:audio.data}:{})};
+      const result=data.call||data.auditSelected||data.prefillAvailable?await api('interview/'+id,payload).then(()=>({queued:false})):await send(id,payload);
+      audio.discard();setQueued(result.queued);
       setDone(true);
     } catch (x) { setQError(x.message); }
     setBusy(false);
@@ -115,7 +120,7 @@ export default function Survey() {
   const cancelGps = () => {gpsAttempt.current++;setGpsBusy(false);setGpsStatus('');};
   const clearGps = () => {cancelGps();setGps(null);};
   const changeGpsConsent = checked => {setGpsConsent(checked);if(!checked)clearGps();};
-  const changeConsent = checked => {setConsent(checked);if(!checked){times.current=[];visit.current=null;setGpsConsent(false);clearGps();}};
+  const changeConsent = checked => {setConsent(checked);if(!checked){audio.discard();setAuditConsent(false);if(prefillConsent)setValues([]);setPrefillConsent(false);setPrefillStatus('');times.current=[];visit.current=null;setGpsConsent(false);clearGps();}};
   const getGps = async () => {
     if (!gpsConsent || (data.consentRequired && !consent) || gpsBusy) return;
     const attempt=++gpsAttempt.current;
@@ -129,12 +134,14 @@ export default function Survey() {
   };
   const start = () => {
     setQError('');
-    if((data.consentRequired||questions.some(q=>q.type==='signature'))&&!consent){setQError('Confirm respondent consent before starting.');return;}
+    if((data.consentRequired||data.call||prefillConsent||auditConsent||questions.some(q=>q.type==='signature'))&&!consent){setQError('Confirm respondent consent before starting.');return;}
     if(gpsBusy)cancelGps(); // GPS is optional; discard late results when starting.
     started.current ||= Date.now();
+    if(data.auditSelected&&auditConsent&&consent&&!audio.status)audio.start();
     if (data.identified) { setPhase('who'); return; }
     beginQuestions();
   };
+  const loadPrefill=async()=>{if(!consent||!prefillConsent||!data.case)return;setBusy(true);setPrefillStatus('');try{const d=await api('interview/'+id+'/prefill',{caseId:data.case._id||caseId,consent:true});setValues(old=>{const next=[...old];for(const item of d.values)next[item.index]=item.value;return next;});setPrefillStatus(d.values.length?d.values.length+' answer(s) loaded. Confirm and edit each answer with the respondent.':'No eligible prior answers.');}catch(e){setPrefillStatus(e.message);}finally{setBusy(false);}};
   const goWho = () => {
     if (!who.trim()) { setQError('Enter the respondent’s name or email to continue.'); return; }
     beginQuestions();
@@ -162,7 +169,7 @@ export default function Survey() {
   useEffect(() => {
     if (!data || results || done) return;
     const onKey = e => {
-      if (e.key !== 'Enter') return;
+      if (e.key !== 'Enter'||busy||q?.type==='xlsform'&&phase==='question') return;
       if (e.isComposing || e.keyCode === 229) return;
       const tag = e.target?.tagName;
       if (tag === 'BUTTON' || tag === 'A' || tag === 'SELECT') return;
@@ -235,7 +242,7 @@ export default function Survey() {
         <h1 className="tf-title">{data.thanks || 'Thank you. The response was recorded.'}</h1>
         <p className="tf-note">{queued ? "Saved on this device; waiting for connection. " : "Submitted to FieldSense. "}The answers are recorded against your agent account{data.interviewer ? ` (${data.interviewer})` : ''}, ready for the report.</p>
         <div className="tf-actions">
-          <Link href="/" className="btn tf-ok">Back to your workspace <IconArrowRight /></Link>
+          <Link href={data.call?"/telephone":"/"} className="btn tf-ok">{data.call?"Back to call queue":"Back to your workspace"} <IconArrowRight /></Link>
         </div>
       </div>
     </div>
@@ -261,6 +268,7 @@ export default function Survey() {
     </div>
 
     <div className="tf-main">
+      {auditConsent&&audio.status&&<div className="card form-row" role="status"><strong>{audio.status}</strong>{audio.status.startsWith("Recording consented")&&<button className="btn btn-outline btn-sm" onClick={audio.stop}>Stop recording</button>}<button className="btn btn-outline btn-sm" onClick={()=>{audio.discard();setAuditConsent(false);}}>Withdraw recording consent and discard</button></div>}
       {phase === 'intro' && <div className="tf-stage tf-intro" key="intro">
         {draft && <div role="status">
           <p>An unfinished interview from {new Date(draft.at).toLocaleString()} is saved on this device. Photos, recordings, files and GPS need to be captured again.</p>
@@ -269,7 +277,7 @@ export default function Survey() {
         </div>}
         {data.logo && <img className="tf-logo" src={data.logo} alt="Logo" />}
         <div>
-          <p className="tf-eyebrow">Field interview</p>
+          <p className="tf-eyebrow">{data.call?"Telephone interview":"Field interview"}</p>
           <h1 className="tf-title">{data.title}</h1>{data.description && <p>{data.description}</p>}
         </div>
         <p className="tf-note">
@@ -280,16 +288,17 @@ export default function Survey() {
         <div className="tf-actions">
           <LanguageSelect questions={questions} language={language} onChange={setLanguage}/>
           <LocationFields value={location} onChange={setLocation}/>
-          {(data.consentRequired||questions.some(q=>q.minSeconds>0||q.type==='signature'))&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>changeConsent(e.target.checked)}/> Respondent has given informed consent{questions.some(q=>q.minSeconds>0)?', including question timing for quality assurance':''}.</label>}
-          <label className="check"><input type="checkbox" checked={gpsConsent} disabled={data.consentRequired&&!consent} onChange={e=>changeGpsConsent(e.target.checked)}/> Respondent agrees to optional GPS recording.</label>
+          {(data.consentRequired||data.call||data.auditSelected||data.prefillAvailable||questions.some(q=>q.minSeconds>0||q.type==='signature'))&&<label className="check"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>changeConsent(e.target.checked)}/> Respondent has given informed consent{questions.some(q=>q.minSeconds>0)?', including question timing for quality assurance':''}.</label>}
+          {data.prefillAvailable&&<><label className="check"><input type="checkbox" checked={prefillConsent} disabled={!consent||busy} onChange={e=>{setPrefillConsent(e.target.checked);if(!e.target.checked){setValues([]);setPrefillStatus('');}}}/> Respondent agrees to retrieve previously provided case answers for confirmation.</label><button className="btn btn-outline" disabled={!prefillConsent||!consent||busy} onClick={loadPrefill}>Load prior case answers</button>{prefillStatus&&<p role="status">{prefillStatus}</p>}</>}{data.auditSelected&&<label className="check"><input type="checkbox" checked={auditConsent} disabled={!consent} onChange={e=>{setAuditConsent(e.target.checked);if(!e.target.checked)audio.discard();}}/> Respondent separately agrees to record up to 20 seconds of audio for quality review by authorised reviewers. They may decline or withdraw without affecting participation.</label>}
+          {!data.call&&<><label className="check"><input type="checkbox" checked={gpsConsent} disabled={data.consentRequired&&!consent} onChange={e=>changeGpsConsent(e.target.checked)}/> Respondent agrees to optional GPS recording.</label>
           <div className="form-row">
             {gps?<button type="button" className="btn btn-outline" onClick={clearGps}>Remove captured location</button>:<button type="button" className="btn btn-outline" disabled={!gpsConsent||gpsBusy||(data.consentRequired&&!consent)} onClick={getGps}>Capture GPS</button>}
             {gpsBusy&&<button type="button" className="btn btn-outline" onClick={cancelGps}>Cancel GPS</button>}
           </div>
           {gpsStatus&&<p role="status">{gpsStatus}</p>}
           {gps&&<p role="status">Location captured · Estimated accuracy ±{Math.round(gps.accuracy)} m{gps.accuracy>100?' (approximate; retry if needed)':''}</p>}
-          <p className="tf-note">GPS is optional. You can use the manual location fields or start the interview without coordinates.</p>
-          <button type="button" className="btn tf-ok" onClick={start}>Start interview <IconArrowRight /></button>
+          <p className="tf-note">GPS is optional. You can use the manual location fields or start the interview without coordinates.</p></>}
+          <button type="button" className="btn tf-ok" disabled={busy} onClick={start}>Start interview <IconArrowRight /></button>
           <span className="tf-hint">press <span className="tf-kbd">Enter</span> ↵</span>
         </div>
       </div>}
