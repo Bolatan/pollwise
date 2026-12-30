@@ -4,3 +4,5 @@ Deploy: push to GitHub, import into Vercel, add every variable in .env.example (
 In MongoDB Atlas, allow Vercel to connect under Network Access.
 
 See [FieldSense capability expansion and migration](docs/fieldsense-capabilities.md) for new features, compatibility and known gaps.
+
+See [Public self-service surveys](docs/public-surveys.md) for shareable links, consent, QA and deployment checks.

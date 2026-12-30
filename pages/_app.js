@@ -17,12 +17,14 @@ export default function App({ Component, pageProps, signedIn }) {
   // The server only sees the cookie on a full page load, so confirm the session in the browser too.
   const [initial] = useState(signedIn);
   const [me, setMe] = useState();
+  const publicCanvas=pathname.startsWith('/p/');
   useEffect(() => {
+    if(publicCanvas)return;
     api('me').then(setMe).catch(e => { if (e.status === 401) setMe(null); });
-  }, [pathname]);
+  }, [pathname,publicCanvas]);
   const loggedIn = me === undefined ? initial : Boolean(me);
   // Survey links open as a full-screen respondent experience without site chrome.
-  const canvas = pathname.startsWith('/s/');
+  const canvas = pathname.startsWith('/s/') || publicCanvas;
   return (
     <div className={`${sans.variable} ${serif.variable} app-root`}>
       <Head>
@@ -31,11 +33,11 @@ export default function App({ Component, pageProps, signedIn }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#092f25" />
       </Head>
-      <SiteHeader signedIn={loggedIn} me={me} />
+      {!publicCanvas&&<SiteHeader signedIn={loggedIn} me={me} />}
       <main className={canvas ? 'app-main is-canvas' : 'app-main'}>
         <Component {...pageProps} signedIn={loggedIn} />
       </main>
-      <Sync me={me} />
+      {!publicCanvas&&<Sync me={me} />}
       {!canvas && <SiteFooter signedIn={loggedIn} />}
     </div>
   );

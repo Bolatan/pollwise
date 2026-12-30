@@ -34,7 +34,7 @@ import { sha, byToken } from '../../lib/tokens';
 import { roleOf, isAdmin, isSuperAdmin, canInterview, ROLE_LABELS } from '../../lib/roles';
 import { hasOptions, choices, visible } from '../../lib/logic';
 import { cleanRepeat } from '../../lib/repeat';
-import { publicBlock, checkAnswers } from '../../lib/public-survey';
+import { publicBlock, checkAnswers, publicLookup, publicPath, publicAvailability, reservationFilter, validSubmissionId, publicPayload, consentText, consentVersion } from '../../lib/public-survey';
 
 const isClosed = s => s.archived || (s.opensAt && s.opensAt > new Date()) || (s.closesAt && s.closesAt <= new Date()) || (s.limit && s.count >= s.limit);
 
@@ -196,48 +196,66 @@ app.delete('/api/surveys/:id', auth, staff, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// Public self-response: only surveys an admin has switched on.
+// Public self-response: administrators publish, respondents never authenticate.
+const publicProjectOpen = async s => !s.project || !await Project.exists({name:s.project,company:{$ne:null},status:{$nin:['pilot','active']}});
+const publicLinkDetails = async s => ({ enabled:Boolean(s.publicLink), path:publicPath(s), legacy:Boolean(s.publicLink&&!s.publicLinkToken), consentText:consentText(s), eligible:!publicBlock(s), blockedReason:publicBlock(s), available:publicAvailability(s)&&await publicProjectOpen(s) });
 app.get('/api/public-link/:id', auth, staff, wrap(async (req, res) => {
+  res.setHeader('Cache-Control','private, no-store');
   const s = await Survey.findById(req.params.id);
   if (!s) return fail(res, 404, 'Not found');
-  res.json({ enabled: Boolean(s.publicLink) });
+  res.json(await publicLinkDetails(s));
 }));
 app.put('/api/public-link/:id', auth, staff, wrap(async (req, res) => {
   const s = await Survey.findById(req.params.id);
   if (!s) return fail(res, 404, 'Not found');
-  const enabled = req.body.enabled === true;
-  if (enabled && publicBlock(s)) return fail(res, 400, publicBlock(s));
-  await Survey.updateOne({ _id: s._id }, { publicLink: enabled });
-  await Audit.create({ user: req.user.email, action: enabled ? 'enable public link' : 'disable public link', survey: s._id });
-  res.json({ enabled });
+  if(typeof req.body.enabled!=='boolean')return fail(res,400,'Choose whether to enable the link');
+  const enabled=req.body.enabled, rotate=req.body.rotate===true;
+  if(enabled&&publicBlock(s))return fail(res,400,publicBlock(s));
+  const notice=!enabled||req.body.consentText===undefined?consentText(s):typeof req.body.consentText==='string'?req.body.consentText.trim():null;
+  if(notice===null||notice.length>2000||!notice)return fail(res,400,'Enter a consent notice of 1–2,000 characters');
+  const updatingNotice=notice!==consentText(s);
+  const $set={publicLink:enabled,publicConsentText:notice,publicConsentVersion:consentVersion(s)+(updatingNotice?1:0)};
+  if(enabled&&(!s.publicLink||rotate))$set.publicLinkToken=crypto.randomBytes(24).toString('hex');
+  // Disable revokes the current token; re-enabling creates a new one. Conditional update avoids stale admin writes.
+  const current=await Survey.findOneAndUpdate({_id:s._id,publicLink:s.publicLink??null,publicLinkToken:s.publicLinkToken??null,publicConsentVersion:s.publicConsentVersion??null},{$set,...(!enabled?{$unset:{publicLinkToken:1}}:{})},{new:true});
+  if(!current)return fail(res,409,'Sharing settings changed. Refresh and try again.');
+  await Audit.create({user:req.user.email,action:!enabled?'disable public link':rotate?'rotate public link':'save public link settings',survey:s._id});
+  res.json(await publicLinkDetails(current));
 }));
-const publicSurvey = async id => {
-  const s = /^[a-f\d]{24}$/i.test(id) ? await Survey.findById(id) : null;
-  if (!s?.publicLink || s.suspended || isClosed(s) || publicBlock(s)) return null;
-  if (s.project && await Project.exists({ name: s.project, company: { $ne: null }, status: { $nin: ['pilot', 'active'] } })) return null;
-  return s;
-};
-app.get('/api/public/:id', wrap(async (req, res) => {
-  const s = await publicSurvey(req.params.id);
-  if (!s) return fail(res, 404, 'This survey is not available');
-  res.json({ title: s.title, description: s.description, thanks: s.thanks, questions: s.questions, version: s.questionnaireVersion || 1 });
+const publicHeaders=(req,res,next)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('Referrer-Policy','no-referrer');next();};
+const publicSurvey=async key=>{const filter=publicLookup(key);return filter?Survey.findOne(filter):null;};
+app.get('/api/public/:id', publicHeaders, wrap(async (req,res)=>{
+  const s=await publicSurvey(req.params.id);
+  if(!publicAvailability(s)||!await publicProjectOpen(s))return fail(res,404,'This survey is not available');
+  res.json(publicPayload(s));
 }));
-app.post('/api/public/:id', wrap(async (req, res) => {
-  const s = await publicSurvey(req.params.id);
-  if (!s) return fail(res, 404, 'This survey is not available');
-  if (req.body.consent !== true) return fail(res, 400, 'Consent is required');
-  if (req.body.version !== (s.questionnaireVersion || 1)) return fail(res, 409, 'This survey has changed. Reload the page.');
-  const { values, error } = checkAnswers(s.questions, req.body.values);
-  if (error) return fail(res, 400, error);
-  const open = await Survey.findOneAndUpdate({ _id: s._id, publicLink: true, $or: [{ limit: null }, { $expr: { $lt: ['$count', '$limit'] } }] }, { $inc: { count: 1 } });
-  if (!open) return fail(res, 403, 'This survey is closed');
-  try {
-    await Answer.create({ survey: s._id, values, consent: true, questionnaireVersion: s.questionnaireVersion || 1, ...(s.qaRequired ? { qaStatus: 'pending' } : {}) });
-  } catch (e) {
-    await Survey.updateOne({ _id: s._id }, { $inc: { count: -1 } });
+app.post('/api/public/:id', publicHeaders, wrap(async (req,res)=>{
+  const s=await publicSurvey(req.params.id);
+  if(!s)return fail(res,404,'This survey is not available');
+  if(req.body.consent!==true)return fail(res,400,'Respondent consent is required');
+  if(!validSubmissionId(req.body.submissionId))return fail(res,400,'Invalid submission reference. Reload the survey.');
+  const uid=req.body.submissionId.toLowerCase();
+  const answerId=crypto.createHash('sha256').update('public:'+s.id+':'+uid).digest('hex').slice(0,24);
+  const already=()=>Answer.exists({_id:answerId,survey:s._id,source:'public'});
+  // A retry of a saved response succeeds even when that response filled the last available slot.
+  if(await already())return res.json({ok:true});
+  if(!publicAvailability(s)||!await publicProjectOpen(s))return fail(res,404,'This survey is not available');
+  if(req.body.version!==(s.questionnaireVersion||1)||req.body.consentVersion!==consentVersion(s))return fail(res,409,'This survey or consent notice changed. Reload the page.');
+  const {values,error}=checkAnswers(s.questions,req.body.values);
+  if(error)return fail(res,400,error);
+  const open=await Survey.findOneAndUpdate(reservationFilter(s),{$inc:{count:1}});
+  if(!open){if(await already())return res.json({ok:true});return fail(res,409,'The survey changed or is no longer accepting responses. Reload the page.');}
+  try{
+    // No account, agent, location, or IP is attached to public answers.
+    const duration=typeof req.body.duration==='number'&&Number.isFinite(req.body.duration)&&req.body.duration>=0&&req.body.duration<=86400?Math.round(req.body.duration):undefined;
+    await Answer.create({_id:answerId,survey:s._id,source:'public',uid,values,consent:true,consentAt:new Date(),consentText:consentText(s),duration,questionnaireVersion:s.questionnaireVersion||1,...(s.qaRequired?{qaStatus:'pending',qaFlags:interviewFlags(duration,values)}:{})});
+  }catch(e){
+    await Survey.updateOne({_id:s._id},{$inc:{count:-1}});
+    if(e.code===11000&&await already())return res.json({ok:true});
     throw e;
   }
-  res.json({ ok: true });
+  if(!s.qaRequired)await notify(s,values);
+  res.json({ok:true});
 }));
 
 // Interviews are conducted only by field agents and platform admins.
@@ -363,5 +381,5 @@ more(app, { wrap, auth, fail, staff });
 final(app, { wrap, auth, fail });
 account(app, { wrap, auth, fail, setSession });
 app.use((req, res) => fail(res, 404, 'Not found'));
-app.use((err, req, res, next) => { console.error(err); if (err.name !== 'CastError') ErrorLog.create({ path: req.path, message: String(err.message).slice(0, 300) }).catch(() => {}); err.name === 'CastError' ? fail(res, 404, 'Not found') : fail(res, 500, 'Something went wrong'); });
+app.use((err, req, res, next) => { if(req.path.startsWith('/api/public/'))console.error('Public survey request failed',err.name);else console.error(err); if (err.name !== 'CastError') ErrorLog.create({ path: req.path.replace(/^\/api\/public\/[^/]+$/,'/api/public/[redacted]'), message: req.path.startsWith('/api/public/') ? 'Public survey request failed: '+err.name : String(err.message).slice(0, 300) }).catch(() => {}); err.name === 'CastError' ? fail(res, 404, 'Not found') : fail(res, 500, 'Something went wrong'); });
 export default app;
