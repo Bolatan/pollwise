@@ -11,3 +11,5 @@ See [Public self-service surveys](docs/public-surveys.md) for shareable links, c
 See [web collector, QA, XLSForm, integrations and configuration](docs/operational-enhancements.md).
 
 See [advanced fieldwork, offline prefill, spatial analysis and provider setup](docs/advanced-fieldwork.md).
+
+See [XPath 3.1 profile, executable field plugins and browser VoIP configuration](docs/xpath-plugins-webrtc.md).

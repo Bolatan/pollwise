@@ -1,3 +1,4 @@
+import BrowserCall from '../../components/BrowserCall';
 import {sensitiveQuestion} from '../../lib/structured-fields';
 import {useAudioAudit} from '../../lib/use-audio-audit';
 import ReportLogos from '../../components/ReportLogos';
@@ -269,6 +270,7 @@ export default function Survey() {
     </div>
 
     <div className="tf-main">
+      {data.call?.webRtcAvailable&&<BrowserCall taskId={data.call.id}/>}
       {auditConsent&&audio.status&&<div className="card form-row" role="status"><strong>{audio.status}</strong>{audio.status.startsWith("Recording consented")&&<button className="btn btn-outline btn-sm" onClick={audio.stop}>Stop recording</button>}<button className="btn btn-outline btn-sm" onClick={()=>{audio.discard();setAuditConsent(false);}}>Withdraw recording consent and discard</button></div>}
       {phase === 'intro' && <div className="tf-stage tf-intro" key="intro">
         {draft && <div role="status">
