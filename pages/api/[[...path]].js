@@ -1,3 +1,4 @@
+import {webRtcConfigured} from '../../lib/browser-voice';
 import {structuredSensitive,sensitiveQuestion,saveStructuredMedia} from '../../lib/structured-fields';
 import {compileStructuredForm} from '../../lib/structured-form';
 import {normalizeConsentTranslations,consentTranslations,localizedConsent} from '../../lib/public-survey';
@@ -282,7 +283,7 @@ app.get('/api/interview/:id', auth, wrap(async (req, res) => {
   let linkedCase; try{linkedCase=await resolveInterviewCase(req,s,req.query.caseId);}catch(e){return fail(res,404,e.message);}
   let call; if(req.query.callId){if(req.query.caseId)return fail(res,400,'Telephone tasks are not case-linked');try{call=await assignedCall(req,s,req.query.callId);}catch(e){return fail(res,404,e.message);}}
   const interviewUid=crypto.randomUUID();res.set('Cache-Control','private, no-store');
-  res.json({ call:call?{id:call.id,reference:call.reference}:null,interviewUid,auditSelected:!call&&selectAudit(s,interviewUid,req.uid),auditSeconds:s.auditSeconds||20,auditNavigation:Boolean(s.auditNavigation),prefillAvailable:Boolean(linkedCase&&s.prefill),case:linkedCase, title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
+  res.json({ call:call?{id:call.id,reference:call.reference,webRtcAvailable:webRtcConfigured(process.env)}:null,interviewUid,auditSelected:!call&&selectAudit(s,interviewUid,req.uid),auditSeconds:s.auditSeconds||20,auditNavigation:Boolean(s.auditNavigation),prefillAvailable:Boolean(linkedCase&&s.prefill),case:linkedCase, title: s.title, description: s.description, questions: s.questions, color: s.color, logo: s.logo, thanks: s.thanks, identified: Boolean(s.identified), closed: Boolean(isClosed(s)), interviewer: req.user.email, interviewerId:req.uid, consentRequired:Boolean(s.consentRequired), questionnaireVersion:s.questionnaireVersion||1 });
 }));
 app.post('/api/interview/:id', auth, wrap(async (req, res) => {
   if (!canInterview(req.user)) return fail(res, 403, 'Only field agents and admins can conduct interviews');
